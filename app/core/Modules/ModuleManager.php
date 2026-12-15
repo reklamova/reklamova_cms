@@ -174,6 +174,10 @@ final class ModuleManager
             }
 
             $extension = $factory($this->container, $pdo, $module);
+            // Modules may describe public routes and supply controls for the shared editors.
+            if (is_array($extension['editor'] ?? null)) {
+                $extensions['editor'] = array_replace($extensions['editor'] ?? [], $extension['editor']);
+            }
             $nav = $this->normalizeNavigation($slug, $module, $extension['nav'] ?? [], $registry);
             $routes = $extension['routes'] ?? [];
             $extensions['nav'] = array_merge($extensions['nav'], $nav);

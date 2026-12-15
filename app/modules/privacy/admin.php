@@ -30,9 +30,10 @@ return static function (array $container, PDO $pdo, array $module): array {
     $selected = static fn (mixed $value, mixed $expected): string => (string) $value === (string) $expected ? ' selected' : '';
     $jsonPretty = static fn (mixed $value): string => json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-    $tabs = static function (string $active) use ($h): string {
+    $access = new \Reklamova\Cms\Auth\PermissionManager($pdo, $container);
+    $tabs = static function (array $user, string $active) use ($h,$access): string {
         $items = [
-            '/admin/privacy' => 'Dashboard',
+            '/admin/privacy' => 'Przegląd',
             '/admin/privacy/banner' => 'Baner cookies',
             '/admin/privacy/categories' => 'Kategorie',
             '/admin/privacy/scripts' => 'Skrypty',
@@ -43,6 +44,9 @@ return static function (array $container, PDO $pdo, array $module): array {
         ];
         $html = '<div class="privacy-tabs">';
         foreach ($items as $href => $label) {
+            if (($href==='/admin/privacy/scripts' && !$access->can($user,'manage_privacy_scripts'))
+                || ($href==='/admin/privacy/logs' && !$access->can($user,'view_logs'))
+                || ($href==='/admin/privacy/categories' && !$access->isInternalUser($user))) { continue; }
             $isActive = $href === $active;
             $html .= '<a class="button ' . ($isActive ? '' : 'secondary') . '" href="' . $h($href) . '"' . ($isActive ? ' aria-current="page"' : '') . '>' . $h($label) . '</a>';
         }
@@ -53,7 +57,18 @@ return static function (array $container, PDO $pdo, array $module): array {
         return '<div class="metric"><span>' . $h($label) . '</span><b>' . $h($value) . '</b></div>';
     };
 
-    $saveBanner = static function (?array $user) use ($repo): void {
+    $saveBanner = static function (array $user) use ($repo,$access): void {
+        if (!$access->isInternalUser($user)) {
+            $changes=[];
+            foreach (['banner_title','banner_text','button_accept_all','button_reject_all','button_customize','button_save','footer_privacy_label'] as $name) {
+                if (isset($_POST[$name]) && is_string($_POST[$name]) && trim($_POST[$name])!=='') {
+                    $changes[$name]=trim($_POST[$name]);
+                    $repo->setSetting($name,$changes[$name]);
+                }
+            }
+            $repo->audit($user['id'] ?? null,'privacy_banner.updated','privacy_settings',null,null,$changes);
+            return;
+        }
         foreach ([
             'module_enabled',
             'allow_client_custom_scripts',
@@ -87,7 +102,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         ] as $key) {
             $repo->setSetting($key, trim((string) ($_POST[$key] ?? '')));
         }
-        $repo->audit($user['id'] ?? null, 'privacy_settings.updated', 'privacy_settings', null, null, $_POST);
+        $repo->audit($user['id'] ?? null, 'privacy_settings.updated', 'privacy_settings', null, null, array_diff_key($_POST,['_csrf'=>true]));
     };
 
     $categoryOptions = static function (?int $selectedId = null) use ($repo, $h, $selected): string {
@@ -98,7 +113,12 @@ return static function (array $container, PDO $pdo, array $module): array {
         return $html;
     };
 
-    $dashboard = static function (AdminView $view, array $user) use ($repo, $tabs, $metrics, $h): void {
+    $dashboard = static function (AdminView $view, array $user) use ($repo, $tabs, $metrics, $h, $access): void {
+        if (!$access->isInternalUser($user)) {
+            $body = $tabs($user,'/admin/privacy').'<section class="panel"><h2>Prywatność odwiedzających</h2><p>Tu zmienisz treść banera zgód oraz dokumenty dostępne na stronie.</p><div class="actions"><a class="button" href="/admin/privacy/documents">Edytuj dokumenty</a><a class="button secondary" href="/admin/privacy/banner">Zmień treść banera</a></div></section>';
+            $view->render('Prywatność i cookies',$body,$user);
+            return;
+        }
         $scripts = $repo->scripts();
         $activeScripts = array_filter($scripts, static fn (array $script): bool => (int) $script['is_active'] === 1);
         $externalScripts = array_filter($scripts, static fn (array $script): bool => (string) ($script['external_url'] ?? '') !== '');
@@ -126,7 +146,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             'security_storage' => 'granted',
         ];
 
-        $body = $tabs('/admin/privacy')
+        $body = $tabs($user,'/admin/privacy')
             . '<div class="grid">'
             . $metrics('Status modułu', (bool) $repo->setting('module_enabled', true) ? 'Aktywny' : 'Nieaktywny')
             . $metrics('Aktywne skrypty', (string) count($activeScripts))
@@ -142,13 +162,22 @@ return static function (array $container, PDO $pdo, array $module): array {
         $view->render('Prywatność i cookies', $body, $user);
     };
 
-    $banner = static function (AdminView $view, array $user) use ($repo, $tabs, $h, $checked, $selected, $saveBanner): void {
+    $banner = static function (AdminView $view, array $user) use ($repo, $tabs, $h, $checked, $selected, $saveBanner, $access): void {
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && Csrf::verify($_POST['_csrf'] ?? null)) {
             $saveBanner($user);
             Url::redirect('/admin/privacy/banner');
         }
         $s = $repo->settings();
-        $body = $tabs('/admin/privacy/banner')
+        if (!$access->isInternalUser($user)) {
+            $body = $tabs($user,'/admin/privacy/banner').'<section class="panel"><form method="post">'.Csrf::field().'<div class="privacy-settings-grid">';
+            foreach (['banner_title'=>'Nagłówek','banner_text'=>'Treść banera','button_accept_all'=>'Zgoda na wszystkie','button_reject_all'=>'Odmowa','button_customize'=>'Dostosowanie wyboru','button_save'=>'Zapisanie wyboru','footer_privacy_label'=>'Link w stopce'] as $name=>$label) {
+                $value=$h($s[$name] ?? '');
+                $body.='<label class="field field--wide">'.$label.($name==='banner_text' ? '<textarea name="'.$name.'">'.$value.'</textarea>' : '<input name="'.$name.'" value="'.$value.'">').'</label>';
+            }
+            $view->render('Baner cookies',$body.'</div><button>Zapisz teksty</button></form></section>',$user);
+            return;
+        }
+        $body = $tabs($user,'/admin/privacy/banner')
             . '<section class="panel"><form method="post">' . Csrf::field()
             . '<div class="privacy-dashboard">'
             . '<div class="privacy-settings-grid">'
@@ -159,7 +188,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             . '<label class="field field--wide">Tytuł banera<input name="banner_title" value="' . $h($s['banner_title'] ?? '') . '"></label>'
             . '<label class="field field--wide">Tekst banera<textarea name="banner_text">' . $h($s['banner_text'] ?? '') . '</textarea></label>'
             . '<label class="field">Akceptuję wszystko<input name="button_accept_all" value="' . $h($s['button_accept_all'] ?? '') . '"></label><label class="field">Odrzucam<input name="button_reject_all" value="' . $h($s['button_reject_all'] ?? '') . '"></label><label class="field">Dostosuj<input name="button_customize" value="' . $h($s['button_customize'] ?? '') . '"></label><label class="field">Zapisz wybór<input name="button_save" value="' . $h($s['button_save'] ?? '') . '"></label>'
-            . '<label class="field">Ważność zgody<input type="number" name="consent_ttl_days" value="' . $h($s['consent_ttl_days'] ?? 365) . '"></label><label class="field">Retencja logów<input type="number" name="consent_log_retention_days" value="' . $h($s['consent_log_retention_days'] ?? 395) . '"></label><label class="field">Wersja prywatności<input name="privacy_policy_version" value="' . $h($s['privacy_policy_version'] ?? '1') . '"></label><label class="field">Wersja cookies<input name="cookie_policy_version" value="' . $h($s['cookie_policy_version'] ?? '1') . '"></label>'
+            . '<label class="field">Ważność zgody<input type="number" name="consent_ttl_days" value="' . $h($s['consent_ttl_days'] ?? 365) . '"></label><label class="field">Okres przechowywania danych<input type="number" name="consent_log_retention_days" value="' . $h($s['consent_log_retention_days'] ?? 395) . '"></label><label class="field">Wersja prywatności<input name="privacy_policy_version" value="' . $h($s['privacy_policy_version'] ?? '1') . '"></label><label class="field">Wersja cookies<input name="cookie_policy_version" value="' . $h($s['cookie_policy_version'] ?? '1') . '"></label>'
             . '<label class="field field--half">Link w stopce<input name="footer_privacy_label" value="' . $h($s['footer_privacy_label'] ?? 'Ustawienia prywatności') . '"></label>'
             . '<label class="field field--switch"><input type="checkbox" name="test_mode_admin_always_show"' . $checked($s['test_mode_admin_always_show'] ?? false) . '> Tryb testowy</label><label class="field field--switch"><input type="checkbox" name="debug_mode"' . $checked($s['debug_mode'] ?? false) . '> Debug skryptów</label><label class="field field--switch"><input type="checkbox" name="allow_client_custom_scripts"' . $checked($s['allow_client_custom_scripts'] ?? false) . '> Custom scripts klienta</label>'
             . '<label class="field field--wide"><input type="checkbox" name="emergency_disable_external_scripts"' . $checked($s['emergency_disable_external_scripts'] ?? false) . '> Wyłącz awaryjnie wszystkie skrypty zewnętrzne, analityczne i marketingowe</label>'
@@ -190,7 +219,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             $rows .= '<tr><td>' . $h($category['slug']) . '</td><td>' . $h($category['name']) . '</td><td>' . ((int) $category['is_required'] ? 'tak' : 'nie') . '</td><td>' . ((int) $category['is_active'] ? 'aktywna' : 'wylaczona') . '</td><td>' . (int) $category['sort_order'] . '</td></tr>'
                 . '<tr><td colspan="5"><form method="post">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $category['id'] . '"><div class="grid"><label>Nazwa<input name="name" value="' . $h($category['name']) . '"></label><label>Kolejność<input type="number" name="sort_order" value="' . (int) $category['sort_order'] . '"></label><label><input type="checkbox" name="is_active"' . $checked((int) $category['is_active']) . '> aktywna</label><label><input type="checkbox" name="is_required"' . $checked((int) $category['is_required']) . '> niezbędna</label></div><label>Krótki opis<input name="short_description" value="' . $h($category['short_description']) . '"></label><label>Pełny opis<textarea name="full_description">' . $h($category['full_description']) . '</textarea></label><label>Consent Mode JSON<textarea name="consent_mode_mapping_json">' . $h($category['consent_mode_mapping_json']) . '</textarea></label><button>Zapisz kategorię</button></form></td></tr>';
         }
-        $body = $tabs('/admin/privacy/categories') . '<table><thead><tr><th>Identyfikator</th><th>Nazwa</th><th>Wymagana</th><th>Status</th><th>Kolejność</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        $body = $tabs($user,'/admin/privacy/categories') . '<table><thead><tr><th>Identyfikator</th><th>Nazwa</th><th>Wymagana</th><th>Status</th><th>Kolejność</th></tr></thead><tbody>' . $rows . '</tbody></table>';
         $view->render('Kategorie zgod', $body, $user);
     };
 
@@ -208,7 +237,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         $emergency = (bool) $repo->setting('emergency_disable_external_scripts', false);
         $urlContext = isset($_GET['url']) ? (string) $_GET['url'] : '';
         $contextPanel = $urlContext !== '' ? '<section class="panel"><h2>Kontekst podstrony</h2><p>Wybrana podstrona: <b>' . $h($urlContext) . '</b></p><a class="button" href="/admin/privacy/scripts/edit?url=' . rawurlencode($urlContext) . '">Dodaj skrypt tylko tutaj</a></section>' : '';
-        $body = $tabs('/admin/privacy/scripts')
+        $body = $tabs($user,'/admin/privacy/scripts')
             . $contextPanel
             . '<section class="panel"><form method="post">' . Csrf::field() . '<input type="hidden" name="action" value="emergency"><label><input type="checkbox" name="enabled" value="1"' . ($emergency ? ' checked' : '') . '> Wyłącz awaryjnie wszystkie skrypty zewnętrzne</label><button>Zapisz tryb awaryjny</button></form></section>'
             . '<div class="actions"><a class="button" href="/admin/privacy/scripts/edit">Dodaj skrypt</a></div><br>'
@@ -248,7 +277,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         foreach ($integrations->all() as $integration) {
             $presetInfo .= '<li><b>' . $h($integration->name()) . '</b> - ' . $h($integration->provider() ?: 'Custom') . ', kategoria: ' . $h($integration->defaultCategory()) . ', cookies: ' . $h(implode(', ', $integration->cookies())) . '</li>';
         }
-        $body = $tabs('/admin/privacy/scripts')
+        $body = $tabs($user,'/admin/privacy/scripts')
             . ($errors ? '<section class="panel"><ul><li>' . implode('</li><li>', array_map($h, $errors)) . '</li></ul></section>' : '')
             . '<section class="panel"><h2>Presety integracji</h2><ul>' . $presetInfo . '</ul><p>W tym MVP presety są dostępne jako klasy i generatory kodu. Pełny wizard pol integracji jest nastepnym krokiem UI.</p></section>'
             . '<section class="panel"><form method="post">' . Csrf::field()
@@ -284,7 +313,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         if ($id) {
             $doc = $repo->document($id) ?: [];
             $preview = $documents->renderTemplate((string) ($doc['content'] ?? ''), $documents->baseVariables($repo));
-            $body = $tabs('/admin/privacy/documents') . '<section class="panel"><form method="post">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $id . '"><div class="grid"><label>Typ<select name="type"><option value="privacy_policy"' . $selected($doc['type'] ?? '', 'privacy_policy') . '>polityka prywatności</option><option value="cookie_policy"' . $selected($doc['type'] ?? '', 'cookie_policy') . '>polityka cookies</option></select></label><label>Status<select name="status"><option value="draft"' . $selected($doc['status'] ?? '', 'draft') . '>Szkic</option><option value="published"' . $selected($doc['status'] ?? '', 'published') . '>Opublikowany</option></select></label><label>Wersja<input type="number" name="version" value="' . $h($doc['version'] ?? 1) . '"></label><label>Adres URL<input name="slug" value="' . $h($doc['slug'] ?? '') . '"></label></div><label>Tytuł<input name="title" value="' . $h($doc['title'] ?? '') . '"></label><label>Treść<textarea name="content">' . $h($doc['content'] ?? '') . '</textarea></label><button>Zapisz dokument</button></form></section><section class="panel"><h2>Podgląd zmiennych</h2><pre>' . $h($preview) . '</pre></section>';
+            $body = $tabs($user,'/admin/privacy/documents') . '<section class="panel"><form method="post">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $id . '"><div class="grid"><label>Typ<select name="type"><option value="privacy_policy"' . $selected($doc['type'] ?? '', 'privacy_policy') . '>polityka prywatności</option><option value="cookie_policy"' . $selected($doc['type'] ?? '', 'cookie_policy') . '>polityka cookies</option></select></label><label>Status<select name="status"><option value="draft"' . $selected($doc['status'] ?? '', 'draft') . '>Szkic</option><option value="published"' . $selected($doc['status'] ?? '', 'published') . '>Opublikowany</option></select></label><label>Wersja<input type="number" name="version" value="' . $h($doc['version'] ?? 1) . '"></label><label>Adres URL<input name="slug" value="' . $h($doc['slug'] ?? '') . '"></label></div><label>Tytuł<input name="title" value="' . $h($doc['title'] ?? '') . '"></label><label>Treść<textarea name="content">' . $h($doc['content'] ?? '') . '</textarea></label><button>Zapisz dokument</button></form></section><section class="panel"><h2>Podgląd dokumentu</h2><pre>' . $h($preview) . '</pre></section>';
             $view->render('Edycja dokumentu', $body, $user);
             return;
         }
@@ -292,7 +321,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         foreach ($repo->documents() as $doc) {
             $rows .= '<tr><td>' . $h($doc['title']) . '</td><td>' . $h($doc['type']) . '</td><td>v' . (int) $doc['version'] . '</td><td>' . $h($doc['status']) . '</td><td><a class="button secondary" href="/admin/privacy/documents?id=' . (int) $doc['id'] . '">Edytuj</a></td></tr>';
         }
-        $body = $tabs('/admin/privacy/documents') . '<table><thead><tr><th>Tytuł</th><th>Typ</th><th>Wersja</th><th>Status</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        $body = $tabs($user,'/admin/privacy/documents') . '<table><thead><tr><th>Tytuł</th><th>Typ</th><th>Wersja</th><th>Status</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table>';
         $view->render('Dokumenty prywatności', $body, $user);
     };
 
@@ -312,7 +341,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         foreach ($repo->formClauses() as $clause) {
             $rows .= '<tr><td>' . $h($clause['name']) . '</td><td>' . $h($clause['type']) . '</td><td>v' . (int) $clause['version'] . '</td><td>' . ((int) $clause['is_active'] ? 'aktywna' : 'wylaczona') . '</td></tr>';
         }
-        $body = $tabs('/admin/privacy/forms') . '<section class="panel"><form method="post">' . Csrf::field() . '<div class="grid"><label>Nazwa<input name="name"></label><label>Typ<input name="type" placeholder="contact/newsletter/quote/order"></label><label>Wersja<input type="number" name="version" value="1"></label><label><input type="checkbox" name="is_active" checked> aktywna</label></div><label>Klauzula<textarea name="content"></textarea></label><button>Dodaj klauzulę</button></form></section><table><thead><tr><th>Nazwa</th><th>Typ</th><th>Wersja</th><th>Status</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        $body = $tabs($user,'/admin/privacy/forms') . '<section class="panel"><form method="post">' . Csrf::field() . '<div class="grid"><label>Nazwa<input name="name"></label><label>Typ<input name="type" placeholder="contact/newsletter/quote/order"></label><label>Wersja<input type="number" name="version" value="1"></label><label><input type="checkbox" name="is_active" checked> aktywna</label></div><label>Klauzula<textarea name="content"></textarea></label><button>Dodaj klauzulę</button></form></section><table><thead><tr><th>Nazwa</th><th>Typ</th><th>Wersja</th><th>Status</th></tr></thead><tbody>' . $rows . '</tbody></table>';
         $view->render('Formularże i RODO', $body, $user);
     };
 
@@ -335,7 +364,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         foreach ($repo->cookies() as $cookie) {
             $rows .= '<tr><td>' . $h($cookie['name']) . '</td><td>' . $h($cookie['provider']) . '</td><td>' . $h($cookie['category_name'] ?? '-') . '</td><td>' . $h($cookie['duration']) . '</td><td>' . $h($cookie['domain']) . '</td></tr>';
         }
-        $body = $tabs('/admin/privacy/cookies') . '<section class="panel"><form method="post">' . Csrf::field() . '<div class="grid"><label>Nazwa<input name="name"></label><label>Dostawca<input name="provider"></label><label>Kategoria<select name="category_id">' . $categoryOptions() . '</select></label><label>Czas przechowywania<input name="duration"></label><label>Domena<input name="domain"></label><label><input type="checkbox" name="is_active" checked> aktywne</label></div><label>Cel<input name="purpose"></label><button>Dodaj cookie</button></form></section><table><thead><tr><th>Nazwa</th><th>Dostawca</th><th>Kategoria</th><th>Czas</th><th>Domena</th></tr></thead><tbody>' . $rows . '</tbody></table>';
+        $body = $tabs($user,'/admin/privacy/cookies') . '<section class="panel"><form method="post">' . Csrf::field() . '<div class="grid"><label>Nazwa<input name="name"></label><label>Dostawca<input name="provider"></label><label>Kategoria<select name="category_id">' . $categoryOptions() . '</select></label><label>Czas przechowywania<input name="duration"></label><label>Domena<input name="domain"></label><label><input type="checkbox" name="is_active" checked> aktywne</label></div><label>Cel<input name="purpose"></label><button>Dodaj cookie</button></form></section><table><thead><tr><th>Nazwa</th><th>Dostawca</th><th>Kategoria</th><th>Czas</th><th>Domena</th></tr></thead><tbody>' . $rows . '</tbody></table>';
         $view->render('Rejestr cookies', $body, $user);
     };
 
@@ -348,7 +377,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         foreach ($repo->consentLog(80) as $row) {
             $consentRows .= '<tr><td>' . $h($row['created_at']) . '</td><td>' . $h($row['consent_uuid']) . '</td><td>' . $h($row['consent_version']) . '</td><td>' . $h($row['page_url']) . '</td></tr>';
         }
-        $body = $tabs('/admin/privacy/logs') . '<section class="panel"><h2>Audyt administratorów</h2><table><thead><tr><th>Data</th><th>Akcja</th><th>Encja</th><th>ID</th></tr></thead><tbody>' . $auditRows . '</tbody></table></section><section class="panel"><h2>Log decyzji użytkowników</h2><p>Log przechowuje UUID zgody, wersję, stan kategorii oraz hashe IP/user-agent zamiast danych jawnych.</p><table><thead><tr><th>Data</th><th>UUID</th><th>Wersja</th><th>URL</th></tr></thead><tbody>' . $consentRows . '</tbody></table></section>';
+        $body = $tabs($user,'/admin/privacy/logs') . '<section class="panel"><h2>Audyt administratorów</h2><table><thead><tr><th>Data</th><th>Akcja</th><th>Encja</th><th>ID</th></tr></thead><tbody>' . $auditRows . '</tbody></table></section><section class="panel"><h2>Log decyzji użytkowników</h2><p>Log przechowuje UUID zgody, wersję, stan kategorii oraz hashe IP/user-agent zamiast danych jawnych.</p><table><thead><tr><th>Data</th><th>UUID</th><th>Wersja</th><th>URL</th></tr></thead><tbody>' . $consentRows . '</tbody></table></section>';
         $view->render('Logi prywatności', $body, $user);
     };
 
@@ -370,7 +399,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         'route_permissions' => [
             '/admin/privacy' => ['GET' => 'manage_privacy_basic', 'POST' => 'manage_privacy_basic'],
             '/admin/privacy/banner' => ['GET' => 'manage_privacy_basic', 'POST' => 'manage_privacy_basic'],
-            '/admin/privacy/categories' => ['GET' => 'manage_privacy_basic', 'POST' => 'manage_privacy_basic'],
+            '/admin/privacy/categories' => ['GET' => 'view_developer_tools', 'POST' => 'view_developer_tools'],
             '/admin/privacy/scripts' => ['GET' => 'manage_privacy_scripts', 'POST' => 'manage_privacy_scripts'],
             '/admin/privacy/scripts/edit' => ['GET' => 'manage_privacy_scripts', 'POST' => 'manage_privacy_scripts'],
             '/admin/privacy/documents' => ['GET' => 'manage_privacy_basic', 'POST' => 'manage_privacy_basic'],

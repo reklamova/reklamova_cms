@@ -122,7 +122,7 @@ final class PageRenderer
     {
         return '<section class="cms-block cms-text">'
             . '<h2>' . $this->e((string) ($block['title'] ?? '')) . '</h2>'
-            . '<div>' . nl2br($this->e((string) ($block['text'] ?? ''))) . '</div>'
+            . '<div>' . (!empty($block['rich']) ? RichText::clean((string)$block['rich']) : nl2br($this->e((string) ($block['text'] ?? '')))) . '</div>'
             . '</section>';
     }
 

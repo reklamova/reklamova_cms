@@ -35,7 +35,25 @@ return static function (array $container, PDO $pdo, array $module): array {
         }
 
         $rows = '';
-        foreach ($repo->all() as $lead) {
+        $query=mb_substr(trim((string)($_GET['q'] ?? '')),0,120);
+        $filter=(string)($_GET['status'] ?? '');
+        $options='<option value="">Wszystkie statusy</option>';
+        foreach ($statuses as $key=>$name) {
+            $options.='<option value="'.$key.'"'.($key===$filter?' selected':'').'>'.$h($name).'</option>';
+        }
+        $leads=$repo->search($query,isset($statuses[$filter])?$filter:'',(int)($_GET['page'] ?? 1));
+        foreach ($leads['rows'] as $lead) {
+            $detail=($hook=$view->editor('lead_detail')) ? $hook($lead) : '';
+            $mail=filter_var($lead['email'],FILTER_VALIDATE_EMAIL) ? '<a href="mailto:'.$h($lead['email']).'">'.$h($lead['email']).'</a>' : $h($lead['email']);
+            $number=preg_replace('/[^0-9+]/','',(string)$lead['phone']);
+            $phone=$number ? '<a href="tel:'.$number.'">'.$h($lead['phone']).'</a>' : '';
+            $source=match(true) {
+                str_contains((string)$lead['source'],'legacy')=>'Wcześniejszy formularz',
+                str_contains((string)$lead['form_type'],'quote')=>'Wycena',
+                str_contains((string)$lead['form_type'],'calculator')=>'Kalkulator',
+                $lead['form_type']==='landing'=>'Strona kampanii',
+                default=>'Kontakt',
+            };
             $statusOptions = '';
             foreach ($statuses as $value => $label) {
                 $statusOptions .= '<option value="' . $h($value) . '"' . ((string) $lead['status'] === $value ? ' selected' : '') . '>' . $h($label) . '</option>';
@@ -43,20 +61,24 @@ return static function (array $container, PDO $pdo, array $module): array {
             $statusCell = $canManage
                 ? '<form method="post" class="lead-status-form">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $lead['id'] . '"><select name="status">' . $statusOptions . '</select><textarea name="note" placeholder="Notatka">' . $h($lead['note']) . '</textarea><button>Zapisz</button></form>'
                 : '<b>' . $h($statuses[(string) $lead['status']] ?? $lead['status']) . '</b><br><small>' . $h($lead['note']) . '</small>';
-            $rows .= '<tr><td><b>' . $h($lead['name'] ?: 'Bez nazwy') . '</b><br>' . $h($lead['email']) . '<br>' . $h($lead['phone']) . '</td>'
-                . '<td>' . $h($lead['form_type']) . '<br><small>' . $h($lead['source']) . '</small></td>'
-                . '<td>' . nl2br($h($lead['message'])) . '</td>'
+            $rows .= '<tr><td><b>' . $h($lead['name'] ?: 'Bez nazwy') . '</b><br>' . $mail . '<br>' . $phone . '</td>'
+                . '<td>' . $h($source) . '</td>'
+                . '<td>' . nl2br($h($lead['message'])).$detail . '</td>'
                 . '<td>' . $h($lead['created_at']) . '</td>'
                 . '<td>' . $statusCell . '</td></tr>';
         }
 
-        $content = '<section class="panel system-hero"><div><span class="eyebrow">Reklamova Leads</span><h2>Skrzynka zapytań</h2><p>Jedno miejsce na formularze kontaktowe, kalkulatory, landing page i kampanie. Statusy pomagają prowadzić obsługę zapytań bez arkuszy i chaosu.</p></div></section>'
-            . '<table><thead><tr><th>Kontakt</th><th>Źródło</th><th>Wiadomość</th><th>Data</th><th>Status</th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Brak leadów.</td></tr>') . '</tbody></table>';
+        $content='<section class="panel"><h2>Skrzynka zapytań · '.$leads['total'].'</h2><form method="get" class="rkv-toolbar"><label>Wyszukaj<input type="search" name="q" value="'.$h($query).'" placeholder="Kontakt lub wiadomość"></label><label>Status<select name="status">'.$options.'</select></label><button>Filtruj</button></form></section>'
+            . '<table><thead><tr><th>Kontakt</th><th>Źródło</th><th>Wiadomość</th><th>Data</th><th>Status</th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Brak pasujących zapytań.</td></tr>') . '</tbody></table>';
 
-        $view->render('Zapytania', $content, $user);
+        foreach ([$leads['page']-1=>'Poprzednia', $leads['page']+1=>'Następna'] as $page=>$caption) {
+            if ($page>0 && $page<=$leads['pages']) { $content.='<a class="button secondary" href="?'.$h(http_build_query(['q'=>$query,'status'=>$filter,'page'=>$page])).'">'.$caption.'</a>'; }
+        }
+        $view->render('Zapytania ofertowe', $content, $user);
     };
 
     return [
+        'editor'=>['unread'=>static fn()=>(int)$pdo->query("SELECT COUNT(*) FROM cms_leads WHERE status='new'")->fetchColumn()],
         'nav' => [
             '/admin/leads' => [
                 'label' => 'Zapytania',

@@ -12,9 +12,14 @@ final class AdminView
 {
     private ContentRegistry $registry;
 
-    public function __construct(private array $extraNavigation = [], private ?PermissionManager $permissions = null)
+    public function __construct(private array $extraNavigation = [], private ?PermissionManager $permissions = null, private array $editor = [])
     {
         $this->registry = new ContentRegistry();
+    }
+
+    public function editor(string $name, mixed $default=null): mixed
+    {
+        return $this->editor[$name] ?? $default;
     }
 
     public function render(string $title, string $content, ?array $user = null): void
@@ -32,13 +37,14 @@ final class AdminView
             return;
         }
 
+        header('Cache-Control: private, no-store');
         $nav = $this->navigation($user);
         $accountLabel = $this->isInternalUser($user) ? 'Reklamova' : 'Administrator strony';
         $displayName = htmlspecialchars((string) ($user['name'] ?: $user['email']), ENT_QUOTES, 'UTF-8');
         $account = '<form method="post" action="/admin/logout" class="logout">' . Csrf::field()
             . '<span><b>' . $displayName . '</b><small>' . htmlspecialchars($accountLabel, ENT_QUOTES, 'UTF-8') . '</small></span><button>Wyloguj</button></form>';
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
-        if ($path !== '/admin' && !str_contains($content, 'screen-help')) {
+        if ($path !== '/admin' && $this->isInternalUser($user) && !str_contains($content, 'screen-help')) {
             $record = $this->registry->recordForRoute($path);
             if ($record) {
                 $content = $this->registry->helpHtml($record, $this->isInternalUser($user) ? 'internal' : 'client') . $content;
@@ -50,7 +56,8 @@ final class AdminView
             . '<title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . ' - Reklamova CMS</title>'
             . '<link rel="icon" type="image/svg+xml" href="/assets/core/reklamova-favicon.svg?v=0c5b39298749">'
             . '<link rel="stylesheet" href="' . $adminCss . '">'
-            . '</head><body><div class="layout">'
+            . '<link rel="stylesheet" href="/assets/core/editor.css?v=090"><script defer src="/assets/core/editor.js?v=090"></script>'
+            . '</head><body data-editor-mode="' . ($this->isInternalUser($user) ? 'agency' : 'client') . '" data-media-access="' . (int)($this->permissions?->can($user,'manage_media') ?? false) . '"><div class="layout">'
             . $nav
             . '<main class="main"><header class="topbar"><div class="topbar-title"><span class="topbar-kicker">Panel CMS</span><h1>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1></div><div class="topbar-actions"><a class="view-site-link" href="/" target="_blank" rel="noopener">Zobacz stronę</a>' . $account . '</div></header>'
             . '<section class="content">' . $content . '</section></main>'
@@ -66,18 +73,18 @@ final class AdminView
     {
         $groups = [
             '' => [
-                $this->menuItem('/admin', 'Start', 'view_dashboard', 10, true, true),
+                $this->menuItem('/admin', 'Pulpit', 'view_dashboard', 10, true, true),
             ],
             'Treści' => [
                 $this->menuItem('/admin/pages', 'Podstrony', 'manage_pages', 20, true, true),
-                $this->menuItem('/admin/media', 'Media', 'manage_media', 30, true, true),
+                $this->menuItem('/admin/media', 'Biblioteka zdjęć i plików', 'manage_media', 55, true, true),
             ],
             'Oferta' => [],
             'Kontakt' => [],
             'Marketing' => [],
             'Ustawienia' => [
                 $this->menuItem('/admin/settings', 'Dane strony', 'manage_basic_settings', 700, true, true),
-                $this->menuItem('/admin/account', 'Konto', 'view_dashboard', 710, true, true),
+                $this->menuItem('/admin/account', 'Moje konto', 'view_dashboard', 710, true, true),
             ],
             'Reklamova' => [
                 $this->menuItem('/admin/installations', 'Instalacje CMS', 'manage_installations', 870, false, true, $this->centralPanelEnabled()),
@@ -88,7 +95,23 @@ final class AdminView
             ],
         ];
 
-        foreach ($this->extraNavigation as $href => $item) {
+        $nav = $this->extraNavigation;
+        if ($this->editor('contact') && isset($this->editor['navigation'][$this->editor['contact']])) {
+            array_shift($groups['Ustawienia']);
+        }
+        if (isset($nav['/admin/business'])) {
+            if ($this->editor('home') && !$this->isInternalUser($user)) {
+                unset($nav['/admin/business']);
+            } else {
+                $nav['/admin/business']['label'] = 'Pozostałe treści firmy';
+                $nav['/admin/business']['sort_order'] = 48;
+            }
+        }
+        if (isset($nav['/admin/leads']) && $this->editor('unread') && $this->canSeeMenuItem($user,$nav['/admin/leads'])) {
+            $unread = ($this->editor('unread'))();
+            if ($unread) { $nav['/admin/leads']['label'] = 'Zapytania ofertowe ('.$unread.')'; }
+        }
+        foreach (array_replace($nav,$this->editor('navigation',[])) as $href => $item) {
             $href = (string) $href;
             $data = is_array($item) ? $item : ['label' => (string) $item];
             $data['href'] = $href;
@@ -103,6 +126,12 @@ final class AdminView
 
         $currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
         $links = '';
+        $query = $_GET;
+        $matches = static function(string $href) use ($currentPath, $query): bool {
+            parse_str((string)parse_url($href, PHP_URL_QUERY), $wanted);
+            return $currentPath === parse_url($href,PHP_URL_PATH) && !array_diff_assoc($wanted, array_filter($query,'is_string'));
+        };
+        $specific = array_filter(array_keys($this->editor('navigation',[])), static fn($key)=>str_contains($key,'?') && $matches($key));
         foreach ($groups as $group => $items) {
             usort($items, static fn (array $a, array $b): int => ((int) ($a['sort_order'] ?? 500)) <=> ((int) ($b['sort_order'] ?? 500)));
             $groupLinks = '';
@@ -113,7 +142,7 @@ final class AdminView
 
                 $href = (string) ($item['href'] ?? '#');
                 $label = (string) ($item['label'] ?? $href);
-                $active = $currentPath === $href || ($href !== '/admin' && str_starts_with($currentPath, $href . '/'));
+                $active = $specific ? in_array($href,$specific,true) : ($matches($href) || ($href !== '/admin' && str_starts_with($currentPath,$href.'/') && !isset($this->editor['navigation'][$currentPath])));
                 $groupLinks .= '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '"' . ($active ? ' aria-current="page"' : '') . '>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</a>';
             }
 
@@ -123,7 +152,7 @@ final class AdminView
             }
         }
 
-        return $links;
+        return $links.'<button type="button" class="editor-help" data-guide>Jak korzystać z panelu</button>';
     }
 
     /**
@@ -194,7 +223,7 @@ final class AdminView
     {
         $normalized = trim($label);
         if (str_contains($href, '/admin/mero/leads') || str_contains($href, '/admin/leads')) {
-            return 'Zapytania';
+            return str_starts_with($label,'Zapytania ofertowe') ? $label : 'Zapytania ofertowe';
         }
         if (str_contains($href, '/admin/mero/articles') || str_contains($href, '/admin/knowledge')) {
             return 'Poradnik';

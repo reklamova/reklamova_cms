@@ -40,6 +40,7 @@ final class Application
                 return;
             }
 
+            $extensions['editor_bar'] = fn() => \Reklamova\Cms\Admin\EditorialMap::toolbar($pdo, $this->container);
             $this->renderPage($extensions);
         } catch (\PDOException $exception) {
             $this->respondDatabaseUnavailable($exception);
@@ -140,7 +141,7 @@ final class Application
             . '</head><body class="cms-public">' . $bodyStart . '<div class="cms-shell"><header class="cms-public-header"><a class="cms-public-brand" href="/">' . htmlspecialchars($siteName, ENT_QUOTES) . '</a>' . ($nav !== '' ? '<nav class="cms-public-nav">' . $nav . '</nav>' : '') . '</header>'
             . $body
             . '<footer class="cms-public-footer"><span>&copy; ' . htmlspecialchars($siteName, ENT_QUOTES) . '</span>' . ($footerLinks ? '<span>' . $footerLinks . '</span>' : '') . '</footer></div>'
-            . $bodyEnd . '</body></html>';
+            . $bodyEnd . (isset($extensions['editor_bar']) ? ($extensions['editor_bar'])() : '') . '</body></html>';
     }
 
     private function renderFallback(callable $fallback, string $slug, array $extensions): bool
@@ -211,6 +212,9 @@ final class Application
             } else {
                 $bodyEnd = $footer . $bodyEnd;
             }
+        }
+        if (stripos($html,'</body>') !== false && http_response_code() < 400) {
+            $bodyEnd .= (isset($extensions['editor_bar']) ? ($extensions['editor_bar'])() : '');
         }
         if ($bodyEnd !== '') {
             $html = $this->insertBeforeClosingTag($html, 'body', $bodyEnd);
