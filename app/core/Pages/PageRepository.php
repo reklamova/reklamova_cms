@@ -69,16 +69,33 @@ final class PageRepository
             ->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public function save(array $data, ?int $id, ?int $userId = null): int
+
+    /** @return array<int, array{slug: string, updated_at: string}> */
+    public function publishedSeoEntries(): array
+    {
+        $statement = $this->pdo->query(
+            'SELECT slug, updated_at FROM cms_pages
+             WHERE status = "published" AND slug <> ""
+             ORDER BY slug'
+        );
+
+        return array_map(static fn (array $row): array => [
+            'slug' => trim((string) $row['slug'], '/'),
+            'updated_at' => (string) $row['updated_at'],
+        ], $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function draft(array $data, ?array $before=null): array
     {
         $title = trim((string) ($data['title'] ?? ''));
         if ($title === '') {
             throw new \InvalidArgumentException('Tytuł strony jest wymagany.');
         }
 
-        $slug = $this->normalizeSlug((string) ($data['slug'] ?? ''), $title);
+        $slug = $before && ($before['slug'] ?? '')!=='' && ($data['slug'] ?? '')===$before['slug']
+            ? $before['slug'] : $this->normalizeSlug((string) ($data['slug'] ?? ''), $title);
         $status = in_array((string) ($data['status'] ?? 'draft'), ['draft', 'published', 'archived'], true)
-            ? (string) $data['status']
+            ? (string) ($data['status'] ?? 'draft')
             : 'draft';
         $publishedAt = trim((string) ($data['published_at'] ?? ''));
         if ($publishedAt === '' && $status === 'published') {
@@ -106,7 +123,12 @@ final class PageRepository
             'settings_json' => $this->settingsJson($data),
         ];
 
-        $payload = $this->withOptionalPageStudioPayload($payload, $data);
+        return $this->withOptionalPageStudioPayload($payload, $data);
+    }
+
+    public function save(array $data, ?int $id, ?int $userId = null): int
+    {
+        $payload = $this->draft($data,$id ? $this->find($id) : null);
         $columns = array_keys($payload);
 
         if ($id !== null) {
@@ -314,7 +336,7 @@ final class PageRepository
 
         $config = [
             'enabled' => !empty($data['page_form_enabled']),
-            'type' => in_array((string) ($data['page_form_type'] ?? 'contact'), ['contact', 'offer', 'newsletter', 'order'], true) ? (string) $data['page_form_type'] : 'contact',
+            'type' => in_array((string) ($data['page_form_type'] ?? 'contact'), ['contact', 'offer', 'newsletter', 'order'], true) ? (string) ($data['page_form_type'] ?? 'contact') : 'contact',
             'title' => trim((string) ($data['page_form_title'] ?? '')),
             'target_email' => trim((string) ($data['page_form_target_email'] ?? '')),
             'marketing_consent' => !empty($data['page_form_marketing_consent']),
@@ -335,7 +357,7 @@ final class PageRepository
             'text' => trim((string) ($data['page_cta_text'] ?? '')),
             'button_label' => trim((string) ($data['page_cta_button_label'] ?? '')),
             'button_url' => trim((string) ($data['page_cta_button_url'] ?? '')),
-            'variant' => in_array((string) ($data['page_cta_variant'] ?? 'standard'), ['standard', 'soft', 'dark'], true) ? (string) $data['page_cta_variant'] : 'standard',
+            'variant' => in_array((string) ($data['page_cta_variant'] ?? 'standard'), ['standard', 'soft', 'dark'], true) ? (string) ($data['page_cta_variant'] ?? 'standard') : 'standard',
         ];
 
         return json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -363,11 +385,14 @@ final class PageRepository
                     'gallery' => $this->galleryItems($data, $index),
                     'map_address' => trim((string) ($data['block_map_address'][$index] ?? '')),
                     'map_embed_url' => trim((string) ($data['block_map_embed_url'][$index] ?? '')),
-                    'form_type' => in_array((string) ($data['block_form_type'][$index] ?? 'contact'), ['contact', 'offer', 'newsletter', 'order'], true) ? (string) $data['block_form_type'][$index] : 'contact',
-                    'cta_variant' => in_array((string) ($data['block_cta_variant'][$index] ?? 'standard'), ['standard', 'soft', 'dark'], true) ? (string) $data['block_cta_variant'][$index] : 'standard',
+                    'form_type' => in_array((string) ($data['block_form_type'][$index] ?? 'contact'), ['contact', 'offer', 'newsletter', 'order'], true) ? (string) ($data['block_form_type'][$index] ?? 'contact') : 'contact',
+                    'cta_variant' => in_array((string) ($data['block_cta_variant'][$index] ?? 'standard'), ['standard', 'soft', 'dark'], true) ? (string) ($data['block_cta_variant'][$index] ?? 'standard') : 'standard',
                     'schema_enabled' => !empty($data['block_schema_enabled'][$index]),
                 ];
-                if ($this->blockIsEmpty($block)) {
+                if ($type === 'text' && !empty($data['block_rich'][$index])) {
+                    $block['rich'] = RichText::clean((string)$data['block_rich'][$index]);
+                }
+                if (empty($block['rich']) && $this->blockIsEmpty($block)) {
                     continue;
                 }
                 $blocks[] = $block;
@@ -441,12 +466,15 @@ final class PageRepository
     {
         $items = [];
         $key = 'block_gallery_media_' . $index;
-        foreach (($data[$key] ?? []) as $url) {
+        $urls = isset($data['block_gallery'][$index]) ? preg_split('/\R/u',(string)$data['block_gallery'][$index]) : ($data[$key] ?? []);
+        foreach ($urls as $url) {
             $url = trim((string) $url);
             if ($url === '') {
                 continue;
             }
-            $items[] = ['url' => $url, 'alt' => ''];
+            $alt=$this->pdo->prepare("SELECT JSON_UNQUOTE(JSON_EXTRACT(s.setting_value,'$.alt')) FROM cms_media m JOIN cms_settings s ON s.setting_key=CONCAT('media.',m.id) WHERE m.path=? LIMIT 1");
+            $alt->execute([$url]);
+            $items[] = ['url' => $url, 'alt' => (string)$alt->fetchColumn()];
         }
 
         return $items;

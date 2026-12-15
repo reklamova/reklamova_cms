@@ -39,6 +39,25 @@ final class LeadRepository
         return $publicId;
     }
 
+    public function search(string $q, string $filter, int $page): array
+    {
+        $params=[];
+        $from=' FROM cms_leads WHERE 1=1';
+        if ($q!=='') {
+            $from.=" AND CONCAT_WS(' ',name,email,phone,message,company) LIKE ?";
+            $params[]='%'.$q.'%';
+        }
+        if ($filter!=='') { $from.=' AND status=?'; $params[]=$filter; }
+        $count=$this->pdo->prepare('SELECT COUNT(*)'.$from);
+        $count->execute($params);
+        $total=(int)$count->fetchColumn();
+        $pages=max(1,(int)ceil($total/40));
+        $page=min($pages,max(1,$page));
+        $stmt=$this->pdo->prepare('SELECT *'.$from.' ORDER BY created_at DESC, id DESC LIMIT 40 OFFSET '.(($page-1)*40));
+        $stmt->execute($params);
+        return ['rows'=>$stmt->fetchAll(PDO::FETCH_ASSOC),'total'=>$total,'page'=>$page,'pages'=>$pages];
+    }
+
     public function all(): array
     {
         return $this->pdo->query('SELECT * FROM cms_leads ORDER BY created_at DESC, id DESC LIMIT 300')->fetchAll();

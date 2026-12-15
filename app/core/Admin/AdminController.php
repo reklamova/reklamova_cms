@@ -32,6 +32,7 @@ final class AdminController
     private ActivityLogger $activity;
     private AdminView $view;
     private ModuleManager $modules;
+    private EditorialMap $editorial;
 
     public function __construct(private array $container)
     {
@@ -70,7 +71,8 @@ final class AdminController
         }
 
         $extensions = $this->modules->adminExtensions($this->pdo);
-        $this->view = new AdminView($extensions['nav'] ?? [], $this->permissions);
+        $this->editorial = new EditorialMap($this->pdo, $extensions, $this->permissions, $user);
+        $this->view = new AdminView($extensions['nav'] ?? [], $this->permissions, $this->editorial->options());
 
         $permission = $this->permissionForRoute($path);
         if ($permission !== null && !$this->permissions->can($user, $permission)) {
@@ -299,18 +301,28 @@ final class AdminController
             $updateNotice = '<section class="panel update-card"><div><span class="eyebrow">Aktualizacja CMS</span><h2>Dostępna jest nowa wersja panelu</h2><p>Zawiera poprawki bezpieczeństwa i usprawnienia obsługi strony. Szczegóły techniczne są po stronie Reklamova.</p></div></section>';
         }
 
+        $home = $this->view->editor('home');
+        if ($home && $this->editorial->allowed($home)) {
+            $quickActions[] = $this->quickAction($home, 'Edytuj stronę główną', 'Zmień główne zdjęcie, nagłówek i opis firmy.');
+        }
+        foreach (['cases'=>['Realizacje','business_case_studies','Dodaj realizację','Opisz projekt i wybierz zdjęcia.'], 'services'=>['Usługi','business_services','Dodaj usługę','Uzupełnij ofertę firmy.']] as $type=>[$label,$table,$action,$hint]) {
+            if ($this->editorial->allowed('/admin/business/'.$type)) {
+                $metrics[] = $this->metric($label, (string)$this->countTable($table));
+                $quickActions[] = $this->quickAction('/admin/business/'.$type.'?new=1',$action,$hint);
+            }
+        }
         if ($canPages) {
-            $metrics[] = $this->metric('Podstrony', (string) $this->countTable('cms_pages'));
+            $metrics[] = $this->metric('Podstrony', (string)count($this->editorial->pages()));
             $quickActions[] = $this->quickAction('/admin/pages/edit', 'Dodaj podstronę', 'Utwórz nową podstronę i ustaw jej widoczność.');
             $quickActions[] = $this->quickAction('/admin/pages', 'Lista podstron', 'Edytuj opublikowane strony i szkice.');
         }
         if ($canMedia) {
-            $metrics[] = $this->metric('Media', (string) $this->countTable('cms_media'));
-            $quickActions[] = $this->quickAction('/admin/media', 'Wgraj zdjęcie', 'Dodaj zdjęcia i pliki do biblioteki Media.');
+            $metrics[] = $this->metric('Pliki w bibliotece', (string) $this->countTable('cms_media'));
+            $quickActions[] = $this->quickAction('/admin/media', 'Wgraj zdjęcia', 'Wybierz lub przeciągnij pliki do biblioteki.');
         }
         if ($hasInquiries) {
             $metrics[] = $this->metric('Zapytania', (string) $this->countFirstExistingTable(['cms_leads', 'mero_leads']));
-            $quickActions[] = $this->quickAction($this->moduleActive('mero') ? '/admin/mero/leads' : '/admin/leads', 'Sprawdź zapytania', 'Zobacz wiadomości z formularzy i kalkulatorów.');
+            $quickActions[] = $this->quickAction($this->moduleActive('mero') ? '/admin/mero/leads' : '/admin/leads', 'Sprawdź zapytania', 'Przeczytaj wiadomości od klientów.');
         }
         if ($hasKnowledge) {
             $metrics[] = $this->metric('Poradnik', (string) $this->countFirstExistingTable(['knowledge_articles', 'mero_articles']));
@@ -322,9 +334,6 @@ final class AdminController
         }
         if ($hasCalculator) {
             $metrics[] = $this->metric('Kalkulator', 'Aktywny');
-        }
-        if ($this->moduleActive('business') && $this->permissions->can($user, 'manage_homepage')) {
-            $quickActions[] = $this->quickAction('/admin/business', 'Edytuj stronę główną', 'Zmień główne sekcje widoczne na starcie.');
         }
         if ($this->moduleActive('privacy') && $this->permissions->can($user, 'manage_privacy_basic')) {
             $quickActions[] = $this->quickAction('/admin/privacy', 'Prywatność i cookies', 'Zmień komunikat cookies i podstawowe dokumenty.');
@@ -338,14 +347,14 @@ final class AdminController
             ? '<a class="button" href="/admin/pages">Edytuj podstrony</a><a class="button secondary" href="/" target="_blank" rel="noopener">Zobacz stronę</a>'
             : '<a class="button secondary" href="/" target="_blank" rel="noopener">Zobacz stronę</a>';
 
-        $content = '<section class="panel dashboard-hero"><div><span class="eyebrow">Panel strony</span><h2>Witaj, ' . $this->h($siteName !== '' ? $siteName : $displayName) . '</h2><p>Zarządzaj treściami, zdjęciami, produktami i zapytaniami na stronie. Ustawienia techniczne obsługuje Reklamova.</p></div><div class="dashboard-hero__actions">' . $heroActions . '</div></section>'
+        $content = '<section class="panel dashboard-hero"><div><span class="eyebrow">Panel strony</span><h2>Dzień dobry, ' . $this->h($siteName !== '' ? $siteName : $displayName) . '</h2><p>Wybierz, co chcesz dziś zmienić na swojej stronie.</p></div><div class="dashboard-hero__actions">' . $heroActions . '</div></section>'
             . ($metrics !== [] ? '<div class="grid dashboard-grid">' . implode('', $metrics) . '</div>' : '')
             . $updateNotice
             . '<section class="panel quick-panel"><div class="panel-heading"><span class="eyebrow">Szybkie akcje</span><h2>Najczęściej używane</h2></div><div class="quick-grid">'
             . implode('', $quickActions)
             . '</div></section>';
 
-        $this->view->render('Dashboard', $content, $user);
+        $this->view->render('Pulpit', $content, $user);
     }
 
     private function pages(array $user): void
@@ -363,7 +372,7 @@ final class AdminController
             Url::redirect('/admin/pages');
         }
 
-        $rows = $repo->all();
+        $rows = $this->editorial->pages();
         $published = 0;
         $drafts = 0;
         $inMenu = 0;
@@ -373,7 +382,7 @@ final class AdminController
             $inMenu += !empty($row['show_in_menu']) ? 1 : 0;
         }
 
-        $summary = '<section class="panel system-hero page-studio-hero"><div><span class="eyebrow">Strony</span><h2>Podstrony, SEO i menu w jednym miejscu</h2><p>Twórz strony z sekcji, ustawiaj adres URL, widoczność w menu, metadane SEO i podgląd bez dotykania kodu motywu.</p></div><a class="button" href="/admin/pages/edit">Nowa strona</a></section>'
+        $summary = '<section class="panel system-hero page-studio-hero"><div><span class="eyebrow">Strony</span><h2>Wszystkie podstrony</h2><p>Znajdź stronę po nazwie lub adresie. Przycisk Edytuj otworzy odpowiedni formularz.</p></div><a class="button" href="/admin/pages/edit">Nowa strona</a></section>'
             . '<div class="grid">'
             . $this->metric('Wszystkie strony', (string) count($rows))
             . $this->metric('Opublikowane', (string) $published)
@@ -384,6 +393,13 @@ final class AdminController
         foreach ($rows as $row) {
             $url = '/' . trim((string) ($row['slug'] ?? ''), '/');
             $url = $url === '/home' ? '/' : $url;
+            if (isset($row['editor_url'])) {
+                $body .= '<tr><td><b>'.$this->h($row['title']).'</b><br><small>'.$this->h($row['group']).'</small></td>'
+                    .'<td>'.$this->h($url).'</td><td>'.$this->statusPill($row['status']).'</td><td>'.$this->h($row['group']).'</td>'
+                    .'<td>'.($row['show_in_menu'] ? 'Tak' : '—').'</td><td>—</td><td><div class="actions"><a class="button secondary" href="'.$this->h($row['editor_url']).'">Edytuj</a>'
+                    .($row['status']==='published' ? '<a class="button secondary" target="_blank" rel="noopener" href="'.$this->h($url).'">Zobacz</a>' : '').'</div></td></tr>';
+                continue;
+            }
             $body .= '<tr><td><b>' . $this->h($row['title'] ?? '') . '</b><br><small>' . $this->h($row['meta_title'] ?? '') . '</small></td>'
                 . '<td><a href="' . $this->h($url) . '" target="_blank" rel="noopener">' . $this->h($url) . '</a></td>'
                 . '<td>' . $this->statusPill((string) ($row['status'] ?? 'draft')) . '</td>'
@@ -398,7 +414,7 @@ final class AdminController
                 . '</div></td></tr>';
         }
 
-        $content = $summary . '<section class="panel"><h2>Lista podstron</h2><table class="page-table"><thead><tr><th>Tytuł</th><th>Adres</th><th>Status</th><th>Szablon</th><th>Menu</th><th>Aktualizacja</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="7">Brak podstron.</td></tr>') . '</tbody></table></section>';
+        $content = $summary . '<section class="panel"><label class="field">Znajdź podstronę<input type="search" data-filter-table placeholder="Nazwa lub adres"></label><table class="page-table"><thead><tr><th>Tytuł</th><th>Adres</th><th>Status</th><th>Rodzaj</th><th>Menu</th><th>Aktualizacja</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="7">Brak podstron.</td></tr>') . '</tbody></table></section>';
 
         if (!$this->permissions->canManageTechnicalSettings($user)) {
             $content = '<div class="client-simple-page-list">' . $content . '</div>';
@@ -425,11 +441,24 @@ final class AdminController
 
                     $beforePage = $id ? $repo->find($id) : null;
                     $this->preserveRestrictedPageFields($_POST, $beforePage, $user);
+                    if (isset($_POST['_studio']) && empty($_POST['_complete'])) {
+                        throw new \InvalidArgumentException('Nie przesłano całego formularza. Nic nie zapisano.');
+                    }
+                    $candidate = $repo->draft($_POST,$beforePage);
+                    $slug = $candidate['slug'];
+                    $url = $slug==='home' ? '/' : '/'.trim($slug,'/');
+                    if (isset($this->editorial->pages()[$url]['editor_url']) || ($this->view->editor('reserved') && ($this->view->editor('reserved'))($url))) {
+                        throw new \InvalidArgumentException('Ten adres ma już własny edytor. Wybierz inny adres.');
+                    }
+                    if (($_POST['action'] ?? '')==='preview') {
+                        $this->previewPage($user,$candidate);
+                        return;
+                    }
                     $savedId = $repo->save($_POST, $id, (int) $user['id']);
                     $this->activity->log($user, $id ? 'page.updated' : 'page.created', 'page', $savedId, $beforePage, ['title' => $_POST['title'] ?? '', 'status' => $_POST['status'] ?? 'draft']);
                     Url::redirect('/admin/pages/edit?id=' . $savedId . '&saved=1');
                 } catch (\Throwable $exception) {
-                    $error = $exception->getMessage();
+                    $error = $exception instanceof \InvalidArgumentException ? $exception->getMessage() : 'Nie zapisano strony. Sprawdź, czy podany adres jest wolny.';
                 }
             }
         }
@@ -477,12 +506,12 @@ final class AdminController
         $saved = isset($_GET['saved']) ? '<div class="notice">Strona została zapisana.</div>' : '';
         $errorHtml = $error !== '' ? '<div class="error">' . $this->h($error) . '</div>' : '';
         $action = '/admin/pages/edit' . ($id ? '?id=' . (int) $id : '');
-        $preview = $id ? '<a class="button secondary" href="/admin/pages/preview?id=' . (int) $id . '" target="_blank" rel="noopener">Podgląd</a>' : '';
-        $content = '<form method="post" action="' . $action . '" class="page-editor">' . Csrf::field()
+        $preview = '<button type="submit" class="secondary" name="action" value="preview" formtarget="_blank">Podgląd zmian</button>';
+        $content = '<form method="post" action="' . $action . '" class="page-editor" data-content-form><input type="hidden" name="_studio" value="1">' . Csrf::field()
             . '<section class="panel page-editor__panel"><div class="page-editor__head"><div><span class="eyebrow">Ustawienia strony</span><h2>Adres, status i menu</h2></div><div class="actions"><a class="button secondary" href="/admin/pages">Wróć do listy</a>' . $preview . '<button>Zapisz stronę</button></div></div>'
             . '<div class="privacy-settings-grid">'
             . '<label class="field field--half">Tytuł strony<input name="title" value="' . $this->h($page['title']) . '" required></label>'
-            . '<label class="field field--half">Adres URL<input name="slug" value="' . $this->h($page['slug']) . '" placeholder="np. o-nas"></label>'
+            . '<label class="field field--half">Adres podstrony<input name="slug" value="' . $this->h($page['slug']) . '" placeholder="np. o-nas"></label>'
             . '<label class="field field--half">Krótki opis strony<textarea name="excerpt">' . $this->h($page['excerpt'] ?? '') . '</textarea></label>'
             . '<label class="field">Status<select name="status">' . $this->options(['draft' => 'Szkic', 'published' => 'Opublikowana', 'archived' => 'Archiwum'], (string) ($page['status'] ?? 'draft')) . '</select></label>'
             . '<label class="field">Szablon<select name="template">' . $this->options(['default' => 'Standard', 'landing' => 'Strona kampanii', 'legal' => 'Dokument prawny', 'wide' => 'Szeroka strona'], (string) ($page['template'] ?? 'default')) . '</select></label>'
@@ -496,16 +525,16 @@ final class AdminController
             . '<label class="field">Szerokość layoutu<select name="layout_width">' . $this->options(['default' => 'Standard', 'wide' => 'Szeroko', 'narrow' => 'Wąsko'], (string) ($settings['layout_width'] ?? 'default')) . '</select></label>'
             . '</div></section>'
             . '<section class="panel page-editor__panel"><div class="page-editor__head"><div><span class="eyebrow">Konstruktor sekcji</span><h2>Budowa podstrony</h2><p>Dodaj sekcje w kolejności od góry strony. Puste sekcje zostaną pominięte.</p></div></div>'
-            . '<div class="page-blocks">' . $this->renderBlockEditor($this->pageBlocksForForm($page), $media) . '</div></section>'
+            . '<div class="page-blocks">' . $this->renderBlockEditor($this->pageBlocksForForm($page), $media, $this->isInternalAdmin($user)) . '</div></section>'
             . '<section class="panel page-editor__panel"><div class="page-editor__head"><div><span class="eyebrow">Import HTML</span><h2>Stan przejściowy</h2><p>Wklej istniejący HTML tylko wtedy, gdy strona nie została jeszcze przepisana na sekcje. Kod zostanie zapisany osobno i może zostać dodany jako blok HTML.</p></div></div>'
             . '<label class="field field--wide">Treść HTML legacy<textarea name="content" class="code-area">' . $this->h($page['content'] ?? '') . '</textarea></label>'
             . '<label class="field field--wide">Importowany HTML<textarea name="source_html" class="code-area">' . $this->h($page['source_html'] ?? '') . '</textarea></label>'
             . '<label class="field field--switch"><input type="checkbox" name="import_html_as_block" value="1"> Utwórz przejściowy blok HTML z importu</label></section>'
             . '<section class="panel page-editor__panel"><div class="page-editor__head"><div><span class="eyebrow">SEO</span><h2>Widoczność w Google i social media</h2></div></div>'
             . '<div class="privacy-settings-grid">'
-            . '<label class="field field--half">Meta title<input name="meta_title" maxlength="190" value="' . $this->h($page['meta_title'] ?? '') . '"></label>'
+            . '<label class="field field--half">Tytuł w Google<input name="meta_title" maxlength="190" value="' . $this->h($page['meta_title'] ?? '') . '"></label>'
             . '<label class="field">Robots<select name="robots">' . $this->options(['index,follow' => 'index, follow', 'noindex,follow' => 'noindex, follow', 'noindex,nofollow' => 'noindex, nofollow'], (string) ($page['robots'] ?? 'index,follow')) . '</select></label>'
-            . '<label class="field field--wide">Meta description<textarea name="meta_description">' . $this->h($page['meta_description'] ?? '') . '</textarea></label>'
+            . '<label class="field field--wide">Opis w Google<textarea name="meta_description">' . $this->h($page['meta_description'] ?? '') . '</textarea></label>'
             . '<label class="field field--half">Canonical URL<input name="canonical_url" value="' . $this->h($page['canonical_url'] ?? '') . '"></label>'
             . '<label class="field field--half">Obraz wyróżniający<select name="featured_image">' . $this->mediaSelectOptions($media, (string) ($page['featured_image'] ?? '')) . '</select></label>'
             . '<label class="field field--half">Open Graph image<select name="og_image">' . $this->mediaSelectOptions($media, (string) (($page['og_image'] ?? '') ?: ($page['featured_image'] ?? ''))) . '</select></label>'
@@ -527,15 +556,15 @@ final class AdminController
             . '<label class="field">Typ formularza<select name="page_form_type">' . $this->options(['contact' => 'Kontakt', 'offer' => 'Zapytanie ofertowe', 'newsletter' => 'Newsletter', 'order' => 'Zamówienie'], (string) ($formConfig['type'] ?? 'contact')) . '</select></label>'
             . '<label class="field field--half">Tytuł formularza<input name="page_form_title" value="' . $this->h($formConfig['title'] ?? '') . '"></label>'
             . '<label class="field field--half">E-mail odbiorcy<input name="page_form_target_email" value="' . $this->h($formConfig['target_email'] ?? '') . '"></label>'
-            . '<label class="field field--switch"><input type="checkbox" name="page_form_marketing_consent" value="1"' . (!empty($formConfig['marketing_consent']) ? ' checked' : '') . '> Checkbox zgody marketingowej</label>'
-            . '<label class="field field--switch"><input type="checkbox" name="page_cta_enabled" value="1"' . (!empty($ctaConfig['enabled']) ? ' checked' : '') . '> CTA na końcu strony</label>'
-            . '<label class="field">Styl CTA<select name="page_cta_variant">' . $this->options(['standard' => 'Standard', 'soft' => 'Jasny', 'dark' => 'Ciemny'], (string) ($ctaConfig['variant'] ?? 'standard')) . '</select></label>'
+            . '<label class="field field--switch"><input type="checkbox" name="page_form_marketing_consent" value="1"' . (!empty($formConfig['marketing_consent']) ? ' checked' : '') . '> Pole zgody marketingowej</label>'
+            . '<label class="field field--switch"><input type="checkbox" name="page_cta_enabled" value="1"' . (!empty($ctaConfig['enabled']) ? ' checked' : '') . '> Zachęta do kontaktu na końcu strony</label>'
+            . '<label class="field">Wygląd przycisku<select name="page_cta_variant">' . $this->options(['standard' => 'Standard', 'soft' => 'Jasny', 'dark' => 'Ciemny'], (string) ($ctaConfig['variant'] ?? 'standard')) . '</select></label>'
             . '<label class="field field--half">Tytuł CTA<input name="page_cta_title" value="' . $this->h($ctaConfig['title'] ?? '') . '"></label>'
             . '<label class="field field--half">Przycisk CTA<input name="page_cta_button_label" value="' . $this->h($ctaConfig['button_label'] ?? '') . '"></label>'
-            . '<label class="field field--half">URL CTA<input name="page_cta_button_url" value="' . $this->h($ctaConfig['button_url'] ?? '') . '"></label>'
-            . '<label class="field field--wide">Tekst CTA<textarea name="page_cta_text">' . $this->h($ctaConfig['text'] ?? '') . '</textarea></label>'
+            . '<label class="field field--half">Adres przycisku<input name="page_cta_button_url" value="' . $this->h($ctaConfig['button_url'] ?? '') . '"></label>'
+            . '<label class="field field--wide">Tekst zachęty<textarea name="page_cta_text">' . $this->h($ctaConfig['text'] ?? '') . '</textarea></label>'
             . '</div></section>'
-            . '<div class="sticky-save"><a class="button secondary" href="/admin/pages">Anuluj</a>' . $preview . '<button>Zapisz stronę</button></div>'
+            . '<input type="hidden" name="_complete" value="1"><div class="sticky-save"><a class="button secondary" href="/admin/pages">Anuluj</a>' . $preview . '<button>Zapisz stronę</button></div>'
             . '</form>';
 
         $privacyUrl = '/' . trim((string) ($page['slug'] ?? ''), '/');
@@ -592,9 +621,20 @@ final class AdminController
      */
     private function preserveRestrictedPageFields(array &$data, ?array $beforePage, array $user): void
     {
-        if (!$beforePage) {
-            return;
+        if (!$this->permissions->canManageTechnicalSettings($user)) {
+            $data['content'] = $beforePage['content'] ?? '';
+            $data['source_html'] = $beforePage['source_html'] ?? '';
+            unset($data['import_html_as_block'],$data['blocks_json']);
+            $oldBlocks=json_decode((string)($beforePage['blocks_json'] ?? ''),true) ?: [];
+            foreach ($data['block_type'] ?? [] as $i=>$type) {
+                $idx=(int)($data['block_original'][$i] ?? -1);
+                $old=$oldBlocks[$idx] ?? [];
+                $data['block_html'][$i]=$old['html'] ?? '';
+                if ($type==='html' && ($old['type'] ?? '')!=='html') { $data['block_type'][$i]=''; }
+                $data['block_schema_enabled'][$i]=$old['schema_enabled'] ?? false;
+            }
         }
+        if (!$beforePage) { return; }
 
         if (!$this->permissions->canManageTechnicalSettings($user)) {
             foreach (['template', 'published_at', 'sort_order', 'routing_priority', 'parent_id', 'settings_json', 'source_html'] as $field) {
@@ -613,10 +653,13 @@ final class AdminController
         }
     }
 
-    private function previewPage(array $user): void
+    private function previewPage(array $user, ?array $draft=null): void
     {
         $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
-        $page = (new PageRepository($this->pdo))->find($id);
+        header('Cache-Control: private, no-store');
+        header('X-Robots-Tag: noindex, nofollow');
+        header("Content-Security-Policy: default-src 'self'; img-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'");
+        $page = $draft ?? (new PageRepository($this->pdo))->find($id);
         if (!$page) {
             http_response_code(404);
             echo 'Nie znaleziono strony.';
@@ -690,27 +733,27 @@ final class AdminController
     {
         $blocks = json_decode((string) ($page['blocks_json'] ?? ''), true);
         $blocks = is_array($blocks) ? array_values(array_filter($blocks, 'is_array')) : [];
-        while (count($blocks) < 6) {
+        while (count($blocks) < 1) {
             $blocks[] = ['type' => '', 'title' => '', 'text' => '', 'media_url' => '', 'button_label' => '', 'button_url' => '', 'items' => [], 'gallery' => [], 'html' => ''];
         }
 
-        return array_slice($blocks, 0, 10);
+        return $blocks;
     }
 
     /**
      * @param array<int, array<string, mixed>> $blocks
      */
-    private function renderBlockEditor(array $blocks, array $media): string
+    private function renderBlockEditor(array $blocks, array $media, bool $advanced): string
     {
         $html = '';
         $typeLabels = [
             '' => 'Dodaj sekcję',
-            'hero' => 'Hero - główny baner',
+            'hero' => 'Główny baner',
             'text' => 'Sekcja tekstowa',
             'image_text' => 'Obraz i tekst',
             'cards' => 'Karty / usługi',
-            'faq' => 'FAQ',
-            'cta' => 'CTA',
+            'faq' => 'Najczęstsze pytania',
+            'cta' => 'Zachęta do kontaktu',
             'gallery' => 'Galeria',
             'map' => 'Mapa',
             'form' => 'Formularz',
@@ -719,31 +762,28 @@ final class AdminController
 
         foreach ($blocks as $index => $block) {
             $type = (string) ($block['type'] ?? '');
+            $options = $typeLabels;
+            if (!$advanced && $type!=='html') { unset($options['html']); }
             $gallery = is_array($block['gallery'] ?? null) ? array_values($block['gallery']) : [];
             $open = $type !== '' || $index === 0 ? ' open' : '';
             $summaryTitle = $typeLabels[$type] ?? 'Sekcja ' . ($index + 1);
             $summaryHint = $type === '' ? 'Pusta sekcja nie pokaże się na stronie.' : 'Sekcja będzie renderowana w tej kolejności na podstronie.';
             $html .= '<details class="page-block-editor"' . $open . '><summary><b>Sekcja ' . ($index + 1) . ': ' . $this->h($summaryTitle) . '</b><span>' . $this->h($summaryHint) . '</span></summary>'
                 . '<div class="privacy-settings-grid">'
-                . '<label class="field field--half">Typ sekcji<select name="block_type[]">' . $this->options($typeLabels, $type) . '</select></label>'
+                . '<input type="hidden" name="block_original[]" value="' . $index . '"><textarea hidden name="block_rich[]">' . $this->h(\Reklamova\Cms\Pages\RichText::clean((string)($block['rich'] ?? ''))) . '</textarea><label class="field field--half">Typ sekcji<select name="block_type[]">' . $this->options($options, $type) . '</select></label>'
                 . '<label class="field field--half">Nagłówek<input name="block_title[]" value="' . $this->h($block['title'] ?? '') . '"></label>'
-                . '<label class="field field--half">Obraz z Media<select name="block_media_url[]">' . $this->mediaSelectOptions($media, (string) ($block['media_url'] ?? '')) . '</select></label>'
+                . '<label class="field field--half">Zdjęcie<select name="block_media_url[]">' . $this->mediaSelectOptions($media, (string) ($block['media_url'] ?? '')) . '</select></label>'
                 . '<label class="field field--wide">Tekst<textarea name="block_text[]">' . $this->h($block['text'] ?? '') . '</textarea></label>'
                 . '<label class="field field--half">Przycisk - tekst<input name="block_button_label[]" value="' . $this->h($block['button_label'] ?? '') . '"></label>'
                 . '<label class="field field--half">Przycisk - URL<input name="block_button_url[]" value="' . $this->h($block['button_url'] ?? '') . '"></label>'
                 . '<label class="field">Typ formularza<select name="block_form_type[]">' . $this->options(['contact' => 'Kontakt', 'offer' => 'Zapytanie ofertowe', 'newsletter' => 'Newsletter', 'order' => 'Zamówienie'], (string) ($block['form_type'] ?? 'contact')) . '</select></label>'
-                . '<label class="field">Styl CTA<select name="block_cta_variant[]">' . $this->options(['standard' => 'Standard', 'soft' => 'Jasny', 'dark' => 'Ciemny'], (string) ($block['cta_variant'] ?? 'standard')) . '</select></label>'
+                . '<label class="field">Wygląd przycisku<select name="block_cta_variant[]">' . $this->options(['standard' => 'Standard', 'soft' => 'Jasny', 'dark' => 'Ciemny'], (string) ($block['cta_variant'] ?? 'standard')) . '</select></label>'
                 . '<label class="field field--half">Adres mapy<input name="block_map_address[]" value="' . $this->h($block['map_address'] ?? '') . '"></label>'
                 . '<label class="field field--half">URL osadzenia mapy<input name="block_map_embed_url[]" value="' . $this->h($block['map_embed_url'] ?? '') . '"></label>'
                 . '<label class="field field--switch"><input type="checkbox" name="block_schema_enabled[' . $index . ']" value="1"' . (!empty($block['schema_enabled']) ? ' checked' : '') . '> Schema dla tej sekcji</label>'
-                . '<label class="field field--wide">Elementy kart lub FAQ<textarea name="block_items[]" placeholder="Karty: Tytuł | opis | /link&#10;FAQ: Pytanie | odpowiedź">' . $this->h($this->blockItemsText($block)) . '</textarea></label>'
-                . '<div class="field field--wide gallery-picker"><span>Galeria z Media</span><div>'
-                . $this->gallerySelect($media, $index, (string) ($gallery[0]['url'] ?? ''))
-                . $this->gallerySelect($media, $index, (string) ($gallery[1]['url'] ?? ''))
-                . $this->gallerySelect($media, $index, (string) ($gallery[2]['url'] ?? ''))
-                . $this->gallerySelect($media, $index, (string) ($gallery[3]['url'] ?? ''))
-                . '</div></div>'
-                . '<label class="field field--wide">HTML tej sekcji<textarea name="block_html[]" class="code-area">' . $this->h($block['html'] ?? '') . '</textarea></label>'
+                . '<label class="field field--wide">Karty lub pytania<textarea name="block_items[]" placeholder="Karty: Tytuł | opis | /link&#10;FAQ: Pytanie | odpowiedź">' . $this->h($this->blockItemsText($block)) . '</textarea></label>'
+                . '<label class="field field--wide">Zdjęcia galerii<textarea name="block_gallery[]" data-gallery>' . $this->h(implode("\n",array_column($gallery,'url'))) . '</textarea></label>'
+                . ($advanced ? '<label class="field field--wide">HTML tej sekcji<textarea name="block_html[]" class="code-area">' . $this->h($block['html'] ?? '') . '</textarea></label>' : '')
                 . '</div></details>';
         }
 
@@ -815,30 +855,19 @@ final class AdminController
 
     private function media(array $user): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && Csrf::verify($_POST['_csrf'] ?? null) && isset($_FILES['upload'])) {
-            $storedPath = $this->storeUpload($_FILES['upload']);
-            $this->activity->log($user, 'media.uploaded', 'media', null, null, ['path' => $storedPath, 'filename' => $_FILES['upload']['name'] ?? '']);
-            Url::redirect('/admin/media');
-        }
-
-        $rows = $this->pdo->query('SELECT filename, path, mime_type, size, created_at FROM cms_media ORDER BY created_at DESC')->fetchAll();
-        $body = '';
-        foreach ($rows as $row) {
-            $body .= '<tr><td>' . htmlspecialchars($row['filename'], ENT_QUOTES) . '</td><td>' . htmlspecialchars($row['path'], ENT_QUOTES) . '</td><td>' . htmlspecialchars($row['mime_type'], ENT_QUOTES) . '</td><td>' . (int) $row['size'] . '</td><td>' . htmlspecialchars($row['created_at'], ENT_QUOTES) . '</td></tr>';
-        }
-
-        $content = '<section class="panel"><form method="post" enctype="multipart/form-data">' . Csrf::field()
-            . '<label>Plik<input type="file" name="upload" required></label><button>Wgraj plik</button></form></section>'
-            . '<table><thead><tr><th>Plik</th><th>Ścieżka</th><th>Typ</th><th>Rozmiar</th><th>Data</th></tr></thead><tbody>' . $body . '</tbody></table>';
-
-        $this->view->render('Media', $content, $user);
+        $config = new Config($this->container);
+        $limit = (int)$config->get('app','media_max_upload_bytes',class_exists(\Reklamova\Cms\Media\MediaUploadPolicy::class) ? 25*1024*1024 : 10*1024*1024);
+        (new MediaLibrary($this->pdo,$this->container['public_path'],$this->view,$this->activity,$limit))->screen($user);
     }
 
     private function settings(array $user): void
     {
+        if (($contact = $this->view->editor('contact')) && $this->editorial->allowed($contact)) {
+            Url::redirect($contact);
+        }
         $config = new Config($this->container);
         $content = '<section class="panel system-hero"><div><span class="eyebrow">Ustawienia</span><h2>Podstawowe dane strony</h2><p>Tu pokazujemy tylko informacje potrzebne do codziennej obsługi strony.</p></div></section>'
-            . '<section class="panel"><p><b>Nazwa strony:</b> ' . htmlspecialchars($config->get('app', 'name', 'Reklamova CMS'), ENT_QUOTES) . '</p>'
+            . '<section class="panel"><p><b>Nazwa strony:</b> ' . htmlspecialchars($config->get('app', 'client_name', $config->get('app','name','Reklamova CMS')), ENT_QUOTES) . '</p>'
             . '<p><b>Adres strony:</b> ' . htmlspecialchars($config->get('app', 'url', ''), ENT_QUOTES) . '</p>'
             . ($this->isInternalAdmin($user) ? '<p><b>Motyw strony:</b> ' . htmlspecialchars($config->get('app', 'active_theme', 'client-default'), ENT_QUOTES) . '</p>' : '')
             . '</section>';
@@ -1429,38 +1458,4 @@ HTML;
         return trim($value, '-') ?: 'page';
     }
 
-    private function storeUpload(array $file): string
-    {
-        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            throw new \RuntimeException('Upload pliku nie powiodl sie.');
-        }
-
-        $originalName = basename((string) $file['name']);
-        $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-        $safeName = $this->slugify(pathinfo($originalName, PATHINFO_FILENAME)) . '-' . bin2hex(random_bytes(4));
-        if ($extension !== '') {
-            $safeName .= '.' . strtolower($extension);
-        }
-
-        $relativeDir = 'uploads/' . date('Y/m');
-        $targetDir = $this->container['public_path'] . '/' . $relativeDir;
-        if (!is_dir($targetDir)) {
-            mkdir($targetDir, 0775, true);
-        }
-
-        $targetPath = $targetDir . '/' . $safeName;
-        if (!move_uploaded_file((string) $file['tmp_name'], $targetPath)) {
-            throw new \RuntimeException('Nie można zapisać pliku uploadu.');
-        }
-
-        $statement = $this->pdo->prepare('INSERT INTO cms_media (filename, path, mime_type, size) VALUES (?, ?, ?, ?)');
-        $statement->execute([
-            $originalName,
-            '/' . $relativeDir . '/' . $safeName,
-            mime_content_type($targetPath) ?: null,
-            filesize($targetPath) ?: 0,
-        ]);
-
-        return '/' . $relativeDir . '/' . $safeName;
-    }
 }
