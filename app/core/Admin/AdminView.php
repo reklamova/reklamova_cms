@@ -26,7 +26,7 @@ final class AdminView
             echo '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
                 . '<meta name="viewport" content="width=device-width, initial-scale=1">'
                 . '<title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . ' - Reklamova CMS</title>'
-                . '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
+                . '<link rel="icon" type="image/svg+xml" href="/assets/core/reklamova-favicon.svg?v=0c5b39298749">'
                 . '<link rel="stylesheet" href="' . $adminCss . '">'
                 . '</head><body>' . $content . '</body></html>';
             return;
@@ -48,7 +48,7 @@ final class AdminView
         echo '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . ' - Reklamova CMS</title>'
-            . '<link rel="icon" type="image/svg+xml" href="/favicon.svg">'
+            . '<link rel="icon" type="image/svg+xml" href="/assets/core/reklamova-favicon.svg?v=0c5b39298749">'
             . '<link rel="stylesheet" href="' . $adminCss . '">'
             . '</head><body><div class="layout">'
             . $nav
