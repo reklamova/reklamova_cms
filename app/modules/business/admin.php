@@ -16,7 +16,7 @@ return static function (array $container, PDO $pdo, array $module): array {
     $sections = [
         'services' => [
             'route' => '/admin/business/services',
-            'label' => 'Usługi',
+            'label' => 'Oferta i usługi',
             'singular' => 'usługę',
             'title_field' => 'title',
             'columns' => ['title' => 'Nazwa', 'slug' => 'URL', 'status' => 'Status'],
@@ -156,7 +156,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         $required = !empty($field['required']) ? ' required' : '';
         $label = $h($field['label']);
         if (in_array($name,['placement','scope_type'],true)) {
-            $choices=['global'=>'Cała witryna','service'=>'Usługa','area'=>'Obszar działania','case'=>'Realizacja'];
+            $choices=['global'=>'Ogólne','service'=>'Usługa','area'=>'Obszar działania','case'=>'Realizacja'];
             if ($value!=='' && !isset($choices[$value])) { $choices[$value]=$value; }
             $html='<label class="field">Miejsce wyświetlania<select name="'.$h($name).'">';
             foreach ($choices as $key=>$text) { $html.='<option value="'.$h($key).'"'.($key===$value?' selected':'').'>'.$h($text).'</option>'; }
@@ -177,6 +177,37 @@ return static function (array $container, PDO $pdo, array $module): array {
 
     $renderSection = static function (AdminView $view, array $user, string $type) use ($repo, $sections, $tabs, $fieldHtml, $h,$pdo,$container): void {
         $section=$sections[$type];
+        $collection=$view->editor('collections',[])[$type] ?? null;
+        $locations=['service'=>['services','Usługi','title'],'case'=>['cases','Realizacje','title'],'area'=>['areas','Strony lokalne','name']];
+        $targets=[];
+        $publishedTargets=[];
+        $hiddenFields=$view->editor('business_hidden',[])[$type] ?? [];
+        foreach ($hiddenFields as $field) { unset($section['fields'][$field]); }
+        if ($type==='faqs') {
+            foreach ($locations as $scope=>[$source,$caption,$key]) {
+                if (in_array($sections[$source]['route'],$view->editor('unused',[]),true)) { continue; }
+                foreach ($repo->all($source) as $record) {
+                    $published=($record['status'] ?? '')==='published';
+                    $targets[$scope][$record['slug']]=$record[$key].($published?'':' (szkic)');
+                    if ($published) { $publishedTargets[$scope][$record['slug']]=true; }
+                }
+            }
+        }
+        $formatted=$view->editor('business_rich',[])[$type] ?? [];
+        if ($type==='services' && $collection) {
+            $section['fields']['summary']['label']='Krótki opis na stronie głównej i we wstępie usługi';
+            $section['fields']['description']['label']='Opis na stronie oferty i w szczegółach usługi';
+            $section['columns']['slug']='Adres podstrony';
+        }
+        if ($type==='faqs' && $collection) {
+            $section['columns']['scope_type']='Miejsce wyświetlania';
+            $section['columns']['scope_slug']='Podstrona';
+        }
+        if ($type==='cases' && $collection) {
+            $section['fields']['client_name']['label']='Nazwa klienta do użytku w panelu';
+            $section['columns']=['title'=>'Realizacja','industry'=>'Rodzaj realizacji','status'=>'Status'];
+            $section['fields']['industry']['label']='Rodzaj realizacji (podpis nad tytułem)';
+        }
         $id=(int)($_GET['id'] ?? 0);
         $message=isset($_GET['saved']) ? '<p role="status" class="notice">Zmiany zapisane.</p>' : '';
         $failed=false;
@@ -192,6 +223,22 @@ return static function (array $container, PDO $pdo, array $module): array {
                 }
                 if (trim((string)($_POST[$section['title_field']] ?? ''))==='') { throw new \InvalidArgumentException('Uzupełnij nazwę pozycji.'); }
                 $data=$_POST;
+                if ($type==='faqs') {
+                    $scope=(string)($data['scope_type'] ?? 'global');
+                    if ($scope==='global') { $data['scope_slug']=''; }
+                    elseif (!isset($targets[$scope][$data['scope_slug'] ?? ''])) {
+                        throw new \InvalidArgumentException('Wybierz z listy miejsce wyświetlania pytania.');
+                    }
+                    $data['scope_type']=$scope;
+                }
+                foreach ($formatted as $key) {
+                    if (isset($data[$key])) {
+                        $data[$key]=\Reklamova\Cms\Pages\RichText::formatted((string)$data[$key]);
+                        if (!empty($section['fields'][$key]['required']) && trim(strip_tags($data[$key]))==='') {
+                            throw new \InvalidArgumentException('Wypełnij pole „'.$section['fields'][$key]['label'].'”.');
+                        }
+                    }
+                }
                 if (isset($section['fields']['slug'])) {
                     $data['slug']=trim((string)($data['slug'] ?? '')) ?: $repo->slugify($data[$section['title_field']]);
                     if (!preg_match('/^[a-z0-9][a-z0-9-]*$/D',$data['slug'])) { throw new \InvalidArgumentException('W adresie użyj małych liter, cyfr i łączników.'); }
@@ -206,6 +253,7 @@ return static function (array $container, PDO $pdo, array $module): array {
                     $snapshot=$view->editor('business_snapshot');
                     $history($id)->remember($before+($snapshot ? $snapshot($type,$before) : []));
                 }
+                foreach ($hiddenFields as $field) { $data[$field]=$before[$field] ?? ''; }
                 $saved=$repo->save($type,$data,$id ?: null);
                 if ($hook=$view->editor('business_save')) { $hook($type,$saved,$data,$before); }
                 $pdo->commit();
@@ -219,6 +267,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         $edit=$id ? $repo->find($type,$id) : null;
         $mode=$edit || isset($_GET['new']) || $failed;
         $form='';
+        $liveUrl='';
         if ($mode) {
             $revision=$edit && !$failed ? $history($id)->selected() : null;
             if ($revision) { $message.='<p class="notice">Wczytano poprzednią wersję. Sprawdź ją i zapisz, aby przywrócić.</p>'; }
@@ -227,6 +276,22 @@ return static function (array $container, PDO $pdo, array $module): array {
             if($edit) { $form.='<input type="hidden" name="id" value="'.$id.'">'; }
             $more='';
             foreach($section['fields'] as $name=>$field) {
+                if ($type==='faqs' && $name==='scope_type') {
+                    $scope=$model['scope_type'] ?? 'global';
+                    $form.='<label class="field">Miejsce wyświetlania<select name="scope_type" data-scope><option value="global">Pytanie ogólne</option>';
+                    foreach ($locations as $scopeId=>[$source,$caption]) {
+                        if (isset($targets[$scopeId])) { $form.='<option value="'.$scopeId.'"'.($scopeId===$scope?' selected':'').'>'.$caption.'</option>'; }
+                    }
+                    $form.='</select></label><label class="field">Wybierz podstronę<select name="scope_slug" data-targets="'.$h(json_encode($targets,JSON_UNESCAPED_UNICODE)).'"><option value="">Wybierz…</option>';
+                    foreach ($targets[$scope] ?? [] as $slug=>$title) { $form.='<option value="'.$h($slug).'"'.(($model['scope_slug']??'')===$slug?' selected':'').'>'.$h($title).'</option>'; }
+                    $form.='</select></label>';
+                    continue;
+                }
+                if ($name==='scope_slug') { continue; }
+                if (in_array($name,$formatted,true)) {
+                    $form.=str_replace('<textarea ','<textarea data-rich-field ',$fieldHtml($name,$field,$model));
+                    continue;
+                }
                 if (in_array($name,['slug','meta_title','meta_description','icon'],true)) {
                     $more.=$fieldHtml($name,$field,$model);
                 } else { $form.=$fieldHtml($name,$field,$model); }
@@ -234,18 +299,38 @@ return static function (array $container, PDO $pdo, array $module): array {
             if ($extra=$view->editor('business_fields')) { $form.=$extra($type,$model,$failed || $revision!==null); }
             if ($more!=='') { $form.='<details class="field field--wide rkv-more"><summary>Adres i widoczność w Google</summary>'.$more.'</details>'; }
             $form.='<div class="field field--wide"><div class="actions"><button>Zapisz</button>';
-            if ($view->editor('business_preview') && in_array($type,['services','cases'],true)) {
-                $form.='<button class="secondary" name="action" value="preview" formtarget="_blank">Podgląd zmian</button>';
+            if ($view->editor('business_preview') && in_array($type,$view->editor('business_previews',['services','cases']),true)) {
+                $form.='<button class="secondary" name="action" value="preview" formtarget="_blank"'.($type==='faqs'?' formaction="/admin/business/faqs#pytania"':'').'>Podgląd zmian</button>';
+            }
+            $prefix=['cases'=>'/realizacje/','services'=>'/uslugi/','areas'=>'/lokalizacje/'][$type] ?? null;
+            $form.='<a class="button secondary" href="'.$section['route'].'">Anuluj</a>';
+            if (($edit['status'] ?? '')==='published') {
+                if ($prefix) { $liveUrl=$prefix.$edit['slug']; }
+                if ($type==='faqs' && $collection) {
+                    $scope=$edit['scope_type'];
+                    if ($scope==='global') { $liveUrl='/#pytania'; }
+                    elseif (isset($publishedTargets[$scope][$edit['scope_slug']])) {
+                        $liveUrl=['case'=>'/realizacje/','service'=>'/uslugi/','area'=>'/lokalizacje/'][$scope].$edit['scope_slug'].'#pytania';
+                    }
+                }
+                if (!$collection && $liveUrl!=='') {
+                    $form.='<a class="button secondary" target="_blank" rel="noopener" href="'.$h($liveUrl).'">Zobacz tę podstronę</a>';
+                }
             }
             $form.='</div></div></form></section>' . ($edit ? $history($id)->links($section['route'].'?id='.$id) : '');
         }
         $rows = '';
         foreach ($repo->all($type) as $item) {
             $rows .= '<tr>';
+            if ($type==='cases' || $type==='services') {
+                $image=$item[$type==='cases'?'cover_image':'featured_image'] ?? '';
+                $rows.='<td>'.(preg_match('~^/(uploads|assets)/~',$image) ? '<img class="rkv-small-photo" loading="lazy" src="'.$h($image).'" alt="">' : '—').'</td>';
+            }
             foreach ($section['columns'] as $field => $label) {
                 $value=$item[$field] ?? '';
+                if ($field==='scope_slug') { $value=$targets[$item['scope_type']][$value] ?? ($value===''?'—':'Nieopublikowana strona'); }
                 if ($field==='status') { $value=['published'=>'Opublikowano','draft'=>'Szkic','archived'=>'Archiwum'][$value] ?? $value; }
-                if (in_array($field,['placement','scope_type'],true)) { $value=['global'=>'Cała witryna','case'=>'Realizacja','area'=>'Obszar','service'=>'Usługa'][$value] ?? $value; }
+                if (in_array($field,['placement','scope_type'],true)) { $value=['global'=>($type==='faqs' && $collection?'Strona główna i usługi':'Cała witryna'),'case'=>'Realizacja','area'=>'Obszar','service'=>'Usługa'][$value] ?? $value; }
                 $rows .= '<td>' . $h($value) . '</td>';
             }
             $prefix=['cases'=>'/realizacje/','services'=>'/uslugi/','areas'=>'/lokalizacje/'][$type] ?? null;
@@ -254,20 +339,41 @@ return static function (array $container, PDO $pdo, array $module): array {
                 . '<form method="post" onsubmit="return confirm(\'Usunąć ten element?\')">' . Csrf::field() . '<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="' . (int) $item['id'] . '"><button class="secondary">Usuń</button></form></div></td></tr>';
         }
 
-        $head = '<tr>';
+        $head = '<tr>'.(in_array($type,['cases','services'],true)?'<th>Zdjęcie</th>':'');
         foreach ($section['columns'] as $label) {
             $head .= '<th>' . $h($label) . '</th>';
         }
         $head .= '<th></th></tr>';
-        $list = '<section class="panel"><h2>' . $h($section['label']) . '</h2><table><thead>' . $head . '</thead><tbody>' . ($rows ?: '<tr><td colspan="' . (count($section['columns']) + 1) . '">Brak elementów.</td></tr>') . '</tbody></table></section>';
+        $list = '<section class="panel"><h2>' . $h($section['label']) . '</h2><table class="rkv-stack"><thead>' . $head . '</thead><tbody>' . ($rows ?: '<tr><td colspan="' . (count($section['columns']) + 1) . '">Brak elementów.</td></tr>') . '</tbody></table></section>';
 
         $start='<div class="actions"><a class="button" href="'.$section['route'].'?new=1">Dodaj '.$h($section['singular']).'</a></div>';
-        $view->render($section['label'], ($view->editor('home') ? '' : $tabs($type)).$message.($mode ? $form : $start.$list), $user);
+        $info=[
+            'services'=>'Opis i zdjęcia usługi w ofercie oraz na jej własnej podstronie.',
+            'cases'=>'Zdjęcia i opis projektu w portfolio. Wybrane realizacje zobaczysz również na stronie głównej.',
+            'faqs'=>'Pytania ogólne pojawiają się na stronie głównej i przy usługach. Możesz też wybrać konkretną podstronę.',
+            'areas'=>'Treści podstron dla wybranych miejscowości.',
+            'team'=>'Sylwetki pracowników w sekcji zespołu.',
+            'testimonials'=>'Wypowiedzi klientów w sekcji opinii.',
+            'ctas'=>'Przyciski kontaktu w wybranych sekcjach.',
+        ];
+        $intro='<p class="rkv-hint">'.$h($info[$type] ?? '').'</p>';
+        if ($type==='services' && $collection) { $intro.='<p class="rkv-hint">Pytania do usługi przypiszesz w sekcji <a href="/admin/business/faqs">Najczęstsze pytania</a>. <a href="'.$h($view->editor('menu_editor')).'#przyciski">Zmień wspólny przycisk wyceny</a>.</p>'; }
+        if ($type==='cases' && $collection) {
+            $intro.='<p class="rkv-hint">Przycisk wyceny na końcu opisu jest wspólny dla wszystkich realizacji. <a href="'.$h($view->editor('menu_editor')).'#przyciski">Edytuj tekst przycisku</a>.</p>';
+        }
+        $tabsHtml=$view->editor('home') ? '' : $tabs($type);
+        if ($collection) {
+            [$name,$listName,$settingsUrl,$settingsLabel,$publicUrl]=$collection;
+            $destination=$mode ? $liveUrl : $publicUrl;
+            $link=$destination!=='' ? '<a href="'.$h($destination).'" target="_blank" rel="noopener">Zobacz tę podstronę</a>' : '';
+            $tabsHtml='<nav class="actions rkv-tabs" aria-label="'.$h($name).'"><a class="button" aria-current="page" href="'.$section['route'].'">'.$h($listName).'</a><a class="button secondary" href="'.$h($settingsUrl).'">'.$h($settingsLabel).'</a>'.$link.'</nav>';
+        }
+        $view->render($collection[0] ?? $section['label'], $tabsHtml.$intro.$message.($mode ? $form : $start.$list), $user);
     };
 
     $dashboard = static function (AdminView $view, array $user) use ($repo, $tabs, $h): void {
         $metrics = [
-            'Usługi' => count($repo->all('services')),
+            'Oferta i usługi' => count($repo->all('services')),
             'Lokalizacje' => count($repo->all('areas')),
             'Realizacje' => count($repo->all('cases')),
             'Opinie' => count($repo->all('testimonials')),

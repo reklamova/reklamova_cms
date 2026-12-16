@@ -5,10 +5,16 @@ declare(strict_types=1);
 namespace Reklamova\Cms\Auth;
 
 use PDO;
-use Reklamova\Cms\Support\Config;
 
 final class PermissionManager
 {
+    // Technical controls always require an agency role, even on a central host.
+    private const AGENCY_ONLY = [
+        'manage_installations', 'manage_modules', 'manage_theme', 'manage_themes',
+        'manage_updates', 'manage_backups', 'view_logs', 'view_system_health',
+        'view_health', 'manage_privacy_scripts', 'view_developer_tools',
+    ];
+
     public const ALL_PERMISSIONS = [
         'view_dashboard',
         'view_update_notice',
@@ -227,6 +233,9 @@ final class PermissionManager
         $permissions = array_values(array_unique(array_merge($permissions, $this->rolePermissionsFromDatabase($role), $this->userPermissionsFromDatabase((int) ($user['id'] ?? 0)))));
         $permissions = array_map(fn (string $permission): string => $this->canonicalPermission($permission), $permissions);
 
+        if (!$this->isInternalUser($user)) {
+            $permissions = array_diff($permissions, self::AGENCY_ONLY);
+        }
         return array_values(array_intersect(array_values(array_unique($permissions)), self::ALL_PERMISSIONS));
     }
 
@@ -257,12 +266,7 @@ final class PermissionManager
     public function isInternalUser(array $user): bool
     {
         $role = $this->normalizedRole($user);
-        $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
-        $appUrl = strtolower((string) (new Config($this->container))->get('app', 'url', ''));
-
-        return in_array($role, ['super_admin', 'reklamova_admin', 'reklamova', 'developer'], true)
-            || str_contains($host, 'cms.reklamova.pl')
-            || str_contains($appUrl, 'cms.reklamova.pl');
+        return in_array($role, ['super_admin', 'reklamova_admin', 'reklamova', 'developer'], true);
     }
 
     /**

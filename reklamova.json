@@ -1,5 +1,5 @@
 {
-  "cms_version": "0.9.0",
+  "cms_version": "0.9.1",
   "install_mode": "zip",
   "update_channel": "stable",
   "protected_paths": [

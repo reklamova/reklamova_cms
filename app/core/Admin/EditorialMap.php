@@ -48,7 +48,16 @@ final class EditorialMap
                 $this->editor['navigation'][$href] = ['label'=>$label,'menu_group'=>$group,'sort_order'=>$order,'permission'=>$meta['GET']];
             }
         }
+        $this->editor['public_index']=fn(): array=>$this->pages();
         return $this->editor;
+    }
+
+    /** Full index always stays available to links from the public site. */
+    public function standardPages(): array
+    {
+        $rows = $this->pages();
+        if (empty($this->editor['standard_pages'])) { return $rows; }
+        return array_filter($rows,fn($item,$url)=>!isset($item['editor_url']) || in_array($url,$this->editor['standard_pages'],true),ARRAY_FILTER_USE_BOTH);
     }
 
     public function pages(): array
@@ -65,7 +74,7 @@ final class EditorialMap
             ($this->editor['pages'])($add);
         }
         $sources = [
-            ['/admin/business/services','business_services','title','slug','/uslugi/','Usługi'],
+            ['/admin/business/services','business_services','title','slug','/uslugi/','Oferta i usługi'],
             ['/admin/business/cases','business_case_studies','title','slug','/realizacje/','Realizacje'],
             ['/admin/business/areas','business_service_areas','name','slug','/lokalizacje/','Obszar działania'],
             ['/admin/catalog/products','catalog_products','name','full_path','/nasza-oferta/','Produkty'],
