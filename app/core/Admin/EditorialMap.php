@@ -54,8 +54,10 @@ final class EditorialMap
     /** Match decoded paths from installed modules, including imported product names. */
     public static function pathKey(string $path): ?string
     {
+        // Only a leading double slash changes the origin. Imported catalog paths
+        // may contain empty interior segments that identify distinct records.
         if (!preg_match('~^/(?!/)[\pL\pN\p{Pd}._/ +,&!=]*$~uD', $path)
-            || str_contains($path, '..') || str_contains($path, '//') || preg_match('~/(?:\./|\.$)~', $path)) {
+            || str_contains($path, '..') || preg_match('~/(?:\./|\.$)~', $path)) {
             return null;
         }
         return $path === '/' ? '/' : rtrim($path, '/');
