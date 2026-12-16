@@ -878,12 +878,30 @@ final class AdminController
         return implode("\n", $lines);
     }
 
+    /** Some hosts run the web site and the console on different PHP versions. */
+    private static function uploadLimitBytes(string $value): int
+    {
+        if (function_exists('ini_parse_quantity')) {
+            return max(0, ini_parse_quantity($value));
+        }
+        if (!preg_match('/^(\d+)\s*([KMG]?)$/iD', trim($value), $m)) {
+            return 0;
+        }
+        $factor = match (strtoupper($m[2])) {
+            'K' => 1024,
+            'M' => 1048576,
+            'G' => 1073741824,
+            default => 1,
+        };
+        return (int) min(PHP_INT_MAX, (int) $m[1] * $factor);
+    }
+
     private function media(array $user): void
     {
         $config = new Config($this->container);
         $limit = (int)$config->get('app','media_max_upload_bytes',class_exists(\Reklamova\Cms\Media\MediaUploadPolicy::class) ? 25*1024*1024 : 10*1024*1024);
         foreach (['upload_max_filesize','post_max_size'] as $setting) {
-            $bound=ini_parse_quantity((string)ini_get($setting));
+            $bound=self::uploadLimitBytes((string)ini_get($setting));
             if ($bound>0) { $limit=min($limit,$bound); }
         }
         (new MediaLibrary($this->pdo,$this->container['public_path'],$this->view,$this->activity,$limit))->screen($user);
