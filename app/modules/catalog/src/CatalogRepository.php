@@ -115,7 +115,29 @@ final class CatalogRepository
         $statement->execute([trim($path, '/')]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
 
-        return $row ?: null;
+        if ($row) {
+            return $row;
+        }
+
+        // Browsers strip literal tabs from pasted URLs. Resolve a unique published
+        // legacy path only after the normal indexed lookup has missed.
+        $path = trim($path, '/');
+        if ($path === '' || strpbrk($path, "\r\n\t") !== false) {
+            return null;
+        }
+        $fallback = $this->pdo->prepare(
+            'SELECT p.*, c.name AS category_name, c.full_path AS category_path
+             FROM catalog_products p LEFT JOIN catalog_categories c ON c.id = p.category_id
+             WHERE p.status = "published" AND LOCATE(CHAR(9), p.full_path) > 0
+               AND REPLACE(p.full_path, CHAR(9), "") = ? LIMIT 2'
+        );
+        $fallback->execute([$path]);
+        $rows = $fallback->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== 1) {
+            return null;
+        }
+        $rows[0]['full_path'] = str_replace("\t", '', $rows[0]['full_path']);
+        return $rows[0];
     }
 
     public function saveCategory(array $data, ?int $id = null): int
