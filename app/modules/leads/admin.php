@@ -23,7 +23,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         'archived' => 'Archiwum',
     ];
 
-    $inbox = static function (AdminView $view, array $user) use ($repo, $h, $statuses, $permissions): void {
+    $inbox = static function (AdminView $view, array $user) use ($repo, $h, $statuses, $permissions, $pdo): void {
         $canManage = $permissions->can($user, 'manage_inquiries');
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && Csrf::verify($_POST['_csrf'] ?? null)) {
             if (!$canManage) {
@@ -43,7 +43,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         }
         $leads=$repo->search($query,isset($statuses[$filter])?$filter:'',(int)($_GET['page'] ?? 1));
         foreach ($leads['rows'] as $lead) {
-            $detail=($hook=$view->editor('lead_detail')) ? $hook($lead) : '';
+            $detail=($hook=$view->editor('lead_detail')) ? $hook($lead,$user) : '';
             $mail=filter_var($lead['email'],FILTER_VALIDATE_EMAIL) ? '<a href="mailto:'.$h($lead['email']).'">'.$h($lead['email']).'</a>' : $h($lead['email']);
             $number=preg_replace('/[^0-9+]/','',(string)$lead['phone']);
             $phone=$number ? '<a href="tel:'.$number.'">'.$h($lead['phone']).'</a>' : '';
@@ -68,8 +68,11 @@ return static function (array $container, PDO $pdo, array $module): array {
                 . '<td>' . $statusCell . '</td></tr>';
         }
 
-        $content='<section class="panel"><h2>Skrzynka zapytań · '.$leads['total'].'</h2><form method="get" class="rkv-toolbar"><label>Wyszukaj<input type="search" name="q" value="'.$h($query).'" placeholder="Kontakt lub wiadomość"></label><label>Status<select name="status">'.$options.'</select></label><button>Filtruj</button></form></section>'
-            . '<table><thead><tr><th>Kontakt</th><th>Źródło</th><th>Wiadomość</th><th>Data</th><th>Status</th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Brak pasujących zapytań.</td></tr>') . '</tbody></table>';
+        $counts=$pdo->query("SELECT COUNT(*) AS all_count,COUNT(CASE WHEN status='new' THEN 1 END) AS new_count FROM cms_leads")->fetch(PDO::FETCH_ASSOC);
+        $notice=($hook=$view->editor('lead_notice')) ? $hook() : '';
+        $content=($notice ? '<p class="notice" role="status">'.$h($notice).'</p>' : '')
+            .'<section class="panel"><h2>Skrzynka zapytań</h2><p>Nowe <strong>'.$counts['new_count'].'</strong> · Wszystkie <strong>'.$counts['all_count'].'</strong> · Wyniki <strong>'.$leads['total'].'</strong></p><form method="get" class="rkv-toolbar"><label>Wyszukaj<input type="search" name="q" value="'.$h($query).'" placeholder="Kontakt lub wiadomość"></label><label>Status<select name="status">'.$options.'</select></label><button>Filtruj</button></form></section>'
+            . '<table class="rkv-stack rkv-inbox"><thead><tr><th>Kontakt</th><th>Źródło</th><th>Wiadomość</th><th>Data</th><th>Status</th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Brak pasujących zapytań.</td></tr>') . '</tbody></table>';
 
         foreach ([$leads['page']-1=>'Poprzednia', $leads['page']+1=>'Następna'] as $page=>$caption) {
             if ($page>0 && $page<=$leads['pages']) { $content.='<a class="button secondary" href="?'.$h(http_build_query(['q'=>$query,'status'=>$filter,'page'=>$page])).'">'.$caption.'</a>'; }

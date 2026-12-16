@@ -220,7 +220,7 @@ return static function (array $container, PDO $pdo, array $module): array {
                 . '<tr><td colspan="5"><form method="post">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $category['id'] . '"><div class="grid"><label>Nazwa<input name="name" value="' . $h($category['name']) . '"></label><label>Kolejność<input type="number" name="sort_order" value="' . (int) $category['sort_order'] . '"></label><label><input type="checkbox" name="is_active"' . $checked((int) $category['is_active']) . '> aktywna</label><label><input type="checkbox" name="is_required"' . $checked((int) $category['is_required']) . '> niezbędna</label></div><label>Krótki opis<input name="short_description" value="' . $h($category['short_description']) . '"></label><label>Pełny opis<textarea name="full_description">' . $h($category['full_description']) . '</textarea></label><label>Consent Mode JSON<textarea name="consent_mode_mapping_json">' . $h($category['consent_mode_mapping_json']) . '</textarea></label><button>Zapisz kategorię</button></form></td></tr>';
         }
         $body = $tabs($user,'/admin/privacy/categories') . '<table><thead><tr><th>Identyfikator</th><th>Nazwa</th><th>Wymagana</th><th>Status</th><th>Kolejność</th></tr></thead><tbody>' . $rows . '</tbody></table>';
-        $view->render('Kategorie zgod', $body, $user);
+        $view->render('Kategorie zgód', $body, $user);
     };
 
     $scripts = static function (AdminView $view, array $user) use ($repo, $scriptManager, $tabs, $h): void {
@@ -342,7 +342,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             $rows .= '<tr><td>' . $h($clause['name']) . '</td><td>' . $h($clause['type']) . '</td><td>v' . (int) $clause['version'] . '</td><td>' . ((int) $clause['is_active'] ? 'aktywna' : 'wylaczona') . '</td></tr>';
         }
         $body = $tabs($user,'/admin/privacy/forms') . '<section class="panel"><form method="post">' . Csrf::field() . '<div class="grid"><label>Nazwa<input name="name"></label><label>Typ<input name="type" placeholder="contact/newsletter/quote/order"></label><label>Wersja<input type="number" name="version" value="1"></label><label><input type="checkbox" name="is_active" checked> aktywna</label></div><label>Klauzula<textarea name="content"></textarea></label><button>Dodaj klauzulę</button></form></section><table><thead><tr><th>Nazwa</th><th>Typ</th><th>Wersja</th><th>Status</th></tr></thead><tbody>' . $rows . '</tbody></table>';
-        $view->render('Formularże i RODO', $body, $user);
+        $view->render('Formularze i RODO', $body, $user);
     };
 
     $cookies = static function (AdminView $view, array $user) use ($repo, $tabs, $h, $categoryOptions): void {

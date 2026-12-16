@@ -13,11 +13,11 @@ final class ContentRegistry
     {
         return [
             'dashboard' => $this->record('dashboard', 'Start', 'Start', 'Najważniejsze skróty do obsługi strony.', 'Panel startowy pokazuje najczęściej używane działania.', '', 'view_dashboard', true, true, 10, 'home'),
-            'pages' => $this->record('pages', 'Podstrony', 'Podstrony', 'Twórz i edytuj standardowe podstrony, np. O nas, Kontakt, Oferta.', 'Podstrony pojawiają się w publicznym serwisie i w menu, jeśli je opublikujesz.', 'Treści', 'manage_pages', true, true, 20, 'file-text'),
-            'media' => $this->record('media', 'Media', 'Media', 'Wgrywaj zdjęcia, pliki i materiały do wykorzystania na stronie.', 'Media są wybierane w edycji stron, produktów, artykułów i sekcji.', 'Treści', 'manage_media', true, true, 30, 'image'),
+            'pages' => $this->record('pages', 'Podstrony', 'Podstrony', 'Zmieniaj standardowe podstrony i twórz nowe.', 'Po opublikowaniu strona będzie dostępna pod swoim adresem. O jej widoczności w menu decydujesz osobno.', 'Treści', 'manage_pages', true, true, 20, 'file-text'),
+            'media' => $this->record('media', 'Biblioteka zdjęć i plików', 'Biblioteka zdjęć i plików', 'Wgrywaj zdjęcia, pliki i materiały do wykorzystania na stronie.', 'Wybierz zdjęcie, aby zobaczyć, gdzie jest używane. Pliki z archiwum można przywrócić.', 'Treści', 'manage_media', true, true, 30, 'image'),
             'homepage' => $this->record('company_site_kit', 'Strona główna', 'Strona główna', 'Edytuj główne sekcje widoczne na stronie startowej.', 'Treści pojawiają się na stronie głównej serwisu.', 'Treści', 'manage_homepage', true, true, 40, 'layout-dashboard'),
             'knowledge' => $this->record('knowledge', 'Poradnik', 'Poradnik', 'Dodawaj artykuły i treści poradnikowe widoczne na stronie.', 'Artykuły pojawiają się w poradniku i mogą wspierać SEO.', 'Treści', 'manage_blog', true, true, 50, 'book-open'),
-            'inquiries' => $this->record('leads', 'Zapytania', 'Zapytania', 'Wiadomości i zgłoszenia wysłane przez formularze, kalkulator oraz kampanie.', 'Zapytania trafiają tutaj z formularzy kontaktowych, kalkulatorów i landing pages.', 'Kontakt', 'view_leads', true, true, 60, 'inbox'),
+            'inquiries' => $this->record('leads', 'Zapytania ofertowe', 'Zapytania ofertowe', 'Sprawdź wiadomości od klientów i oznacz te, które już obsłużono.', 'Zgłoszenia z witryny pozostają w tej skrzynce. Zmiana statusu jest widoczna tylko w panelu.', 'Kontakt', 'view_leads', true, true, 60, 'inbox'),
             'forms' => $this->record('forms', 'Formularze', 'Formularze', 'Zarządzaj formularzami używanymi na stronie.', 'Formularze pojawiają się w sekcjach kontaktu, podstronach i kampaniach.', 'Kontakt', 'manage_forms', true, true, 70, 'clipboard-list'),
             'products' => $this->record('catalog_products', 'Produkty', 'Produkty', 'Dodawaj i edytuj produkty widoczne w katalogu.', 'Produkty pojawiają się w katalogu, kategoriach i na osobnych kartach produktu.', 'Oferta', 'manage_products', true, true, 100, 'package'),
             'product_categories' => $this->record('catalog_categories', 'Kategorie produktów', 'Kategorie produktów', 'Grupuj produkty w katalogu.', 'Kategorie budują strukturę oferty i adresy URL katalogu.', 'Oferta', 'manage_product_categories', true, true, 110, 'folders'),
@@ -92,7 +92,8 @@ final class ContentRegistry
             $href === '/admin' => $records['dashboard'],
             $href === '/admin/pages' || str_starts_with($href, '/admin/pages/') => $records['pages'],
             $href === '/admin/media' => $records['media'],
-            $href === '/admin/business' || str_starts_with($href, '/admin/business/') => $records['homepage'],
+            $href === '/admin/business' => array_replace($records['homepage'],['public_label'=>'Treści firmowe','public_description'=>'Przegląd modułów firmy.','where_it_appears'=>'W sekcjach obsługiwanych przez motyw.']),
+            str_starts_with($href, '/admin/business/') => null,
             str_starts_with($href, '/admin/knowledge') || $href === '/admin/mero/articles' => $records['knowledge'],
             $href === '/admin/leads' || $href === '/admin/mero/leads' => $records['inquiries'],
             $href === '/admin/mero/calculator' => $records['build_calculator'],
@@ -125,7 +126,7 @@ final class ContentRegistry
             ? 'Ten ekran jest przeznaczony dla Reklamova lub osób z odpowiednimi uprawnieniami.'
             : 'Ten ekran jest przeznaczony do codziennej obsługi strony.';
 
-        return '<section class="panel screen-help"><div><span class="eyebrow">Co tutaj edytuję?</span><h2>' . $title . '</h2><p>' . $description . '</p></div><div><span class="eyebrow">Gdzie to się pojawi?</span><p>' . $where . '</p><small>' . htmlspecialchars($who, ENT_QUOTES, 'UTF-8') . '</small></div></section>';
+        return '<section class="panel screen-help"><div><span class="eyebrow">Co tutaj edytuję?</span><h2>' . $title . '</h2><p>' . $description . '</p></div><div><span class="eyebrow">Gdzie to się pojawi?</span><p>' . $where . '</p></div></section>';
     }
 
     /**

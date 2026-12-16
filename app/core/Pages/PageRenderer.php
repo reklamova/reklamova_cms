@@ -34,8 +34,14 @@ final class PageRenderer
             $html .= '<article class="cms-page__content">' . (string) ($page['content'] ?? '') . '</article>';
         }
 
-        $html .= $this->configuredCta($page);
-        $html .= $this->configuredForm($page);
+        // A placed section owns its position. Keep the saved footer settings as a fallback.
+        $placed = array_column($blocks, 'type');
+        if (!in_array('cta', $placed, true)) {
+            $html .= $this->configuredCta($page);
+        }
+        if (!in_array('form', $placed, true)) {
+            $html .= $this->configuredForm($page);
+        }
 
         return $html . '</main>';
     }
@@ -256,8 +262,8 @@ final class PageRenderer
             . '<label>Imie i nazwisko<input name="name" autocomplete="name"></label>'
             . '<label>E-mail<input type="email" name="email" autocomplete="email" required></label>'
             . '<label>Wiadomosc<textarea name="message" required></textarea></label>'
-            . ($marketing ? '<label class="cms-form__check"><input type="checkbox" name="marketing_consent" value="1"> Zgadzam sie na kontakt marketingowy.</label>' : '')
-            . '<button class="cms-button">Wyslij</button></form></section>';
+            . ($marketing ? '<label class="cms-form__check"><input type="checkbox" name="marketing_consent" value="1"> Zgadzam się na kontakt marketingowy.</label>' : '')
+            . '<button class="cms-button">Wyślij</button></form></section>';
     }
 
     private function button(array $block): string

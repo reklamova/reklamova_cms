@@ -5,6 +5,24 @@ namespace Reklamova\Cms\Pages;
 /** Rebuild the editor subset. Never output pasted attributes, styles or arbitrary HTML. */
 final class RichText
 {
+    /** Existing plain text stays plain. Styled fields use only the page editor subset. */
+    public static function formatted(string $value): string
+    {
+        if (!preg_match('~</?[a-z][^>]*>~i',$value)) { return trim($value); }
+        return trim(self::clean($value));
+    }
+
+    public static function paragraphs(string $value,string $class=''): string
+    {
+        $attr=$class!==''?' class="'.htmlspecialchars($class,ENT_QUOTES).'"':'';
+        if (!preg_match('~</?[a-z][^>]*>~i',$value)) {
+            return '<p'.$attr.'>'.str_replace("\n",'<br>',htmlspecialchars(str_replace("\r",'',$value),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')).'</p>';
+        }
+        $body=self::clean($value);
+        return preg_match('~<(?:p|div|ul|ol|h[2-4]|blockquote)\b~i',$body)
+            ? '<div'.$attr.'>'.$body.'</div>' : '<p'.$attr.'>'.$body.'</p>';
+    }
+
     public static function clean(string $html): string
     {
         if (trim($html)==='') { return ''; }

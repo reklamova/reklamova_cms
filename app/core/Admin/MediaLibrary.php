@@ -120,11 +120,21 @@ final class MediaLibrary
         $stmt=$this->pdo->prepare("SELECT m.id,m.filename,m.path,m.mime_type,m.size,JSON_UNQUOTE(JSON_EXTRACT(s.setting_value,'$.alt')) AS alt".$from.' ORDER BY m.id DESC LIMIT 36 OFFSET '.(($page-1)*36));
         $stmt->execute($query);
         $items=$stmt->fetchAll(PDO::FETCH_ASSOC);
-        if ($json) { $this->result(true,compact('items','page','pages','total')); return; }
-        $html=$notice.'<section class="panel"><form data-uploads method="post" enctype="multipart/form-data">'.Csrf::field()
+        $maxBytes=$this->limit;
+        $limitLabel='Maksymalny rozmiar jednego pliku to '.str_replace('.',',',(string)round($maxBytes/1048576,2)).' MB.';
+        if ($json) { $this->result(true,compact('items','page','pages','total','maxBytes','limitLabel')); return; }
+        $archive=$type==='archive';
+        $nav='<nav class="actions rkv-tabs" aria-label="Pliki w bibliotece">';
+        foreach ([false=>'Biblioteka',true=>'Archiwum'] as $archived=>$name) {
+            $active=(bool)$archived===$archive;
+            $link='/admin/media'.($archived?'?type=archive':'');
+            $nav.='<a class="button'.($active?'':' secondary').'" href="'.$link.'"'.($active?' aria-current="page"':'').'>'.$name.'</a>';
+        }
+        $html=$notice.$nav.'</nav>';
+        $html.=$archive ? '<p class="rkv-hint">Otwórz plik i wybierz „Przywróć do biblioteki”. Archiwizacja nie usuwa zdjęć ze strony.</p>' : '<section class="panel"><form data-uploads data-max-bytes="'.$maxBytes.'" method="post" enctype="multipart/form-data">'.Csrf::field()
             .'<label class="rkv-drop">Przeciągnij zdjęcia i dokumenty lub wybierz z dysku<input name="upload[]" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.pdf" multiple required></label>'
-            .'<small>JPG, PNG, WebP, GIF, AVIF lub PDF. Limit CMS '.round($this->limit/1048576).' MB. Limit serwera na plik '.self::h(ini_get('upload_max_filesize')).'.</small> <button>Wgraj pliki</button><output aria-live="polite"></output></form></section>'
-            .'<section class="panel"><form method="get" class="rkv-toolbar"><label>Szukaj<input type="search" name="q" value="'.self::h($search).'" placeholder="Nazwa lub opis"></label><label>Rodzaj<select name="type">';
+            .'<small>JPG, PNG, WebP, GIF, AVIF lub PDF. '.self::h($limitLabel).'</small> <button>Wgraj pliki</button><output aria-live="polite"></output></form></section>';
+        $html.='<section class="panel"><form method="get" class="rkv-toolbar"><label>Szukaj<input type="search" name="q" value="'.self::h($search).'" placeholder="Nazwa lub opis"></label><label>Rodzaj<select name="type">';
         foreach ([''=>'Wszystkie','images'=>'Zdjęcia','files'=>'Dokumenty','archive'=>'Archiwum'] as $key=>$label) {
             $html.='<option value="'.$key.'"'.($key===$type ? ' selected':'').'>'.$label.'</option>';
         }
@@ -190,11 +200,18 @@ final class MediaLibrary
             }
         }
         if ($hook=$this->view->editor('media_usage')) { $usage=array_merge($usage,$hook($needle)); }
-        $html=$notice.'<section class="panel"><a href="/admin/media">← Biblioteka</a><div class="rkv-preview">'.self::preview($file).'</div>'
+        $links=[];
+        if ($hook=$this->view->editor('media_links')) {
+            foreach ($hook($needle,$user) as $url=>$name) {
+                if (str_starts_with($url,'/admin/')) { $links[]='<a href="'.self::h($url).'">'.self::h($name).'</a>'; }
+            }
+        }
+        if (!$links && $usage) { $links[]=self::h(implode(', ',array_unique($usage))); }
+        $html=$notice.'<section class="panel"><a href="/admin/media'.(!empty($file['archived'])?'?type=archive':'').'">← '.(!empty($file['archived'])?'Archiwum':'Biblioteka').'</a><div class="rkv-preview">'.self::preview($file).'</div>'
             .'<form method="post">'.Csrf::field().'<input type="hidden" name="media_id" value="'.$id.'">'
             .'<label class="field">Nazwa w bibliotece<input name="filename" maxlength="255" value="'.self::h($file['filename']).'" required></label>'
             .'<label class="field">Opis zdjęcia dla czytników ekranu<textarea name="alt" maxlength="500">'.self::h($file['alt'] ?? '').'</textarea></label>'
-            .'<p>'.($usage ? 'Znalezione użycia — '.self::h(implode(', ',array_unique($usage))) : 'Nie znaleziono odwołań w sprawdzonych treściach.').'</p>'
+            .'<p>'.($links ? 'Plik jest używany w następujących miejscach<br>'.implode('<br>',$links) : 'Nie znaleziono odwołań w sprawdzonych treściach.').'</p>'
             .'<p>Usunięcie z biblioteki przenosi plik do archiwum. Zdjęcie pozostanie widoczne na opublikowanych stronach.</p>'
             .'<div class="actions"><button>Zapisz</button><button class="secondary" name="toggle_archive" value="1" data-archive>'.(!empty($file['archived']) ? 'Przywróć do biblioteki':'Przenieś do archiwum').'</button></div></form></section>';
         $this->view->render('Szczegóły pliku',$html,$user);
