@@ -52,3 +52,10 @@ foreach (['cms.reklamova.pl','client.example.test'] as $host) {
     }
 }
 echo "PASS page section priority and client/agency separation\n";
+
+require dirname(__DIR__).'/app/core/Admin/AdminController.php';
+$parse = new ReflectionMethod(\Reklamova\Cms\Admin\AdminController::class,'uploadLimitBytes');
+foreach (['0'=>0,'-1'=>0,'512'=>512,'128k'=>131072,'5M'=>5242880,'2G'=>2147483648] as $setting=>$bytes) {
+    $check($parse->invoke(null,(string)$setting)===$bytes,'upload limit '.$setting);
+}
+echo "PASS upload limits\n";
