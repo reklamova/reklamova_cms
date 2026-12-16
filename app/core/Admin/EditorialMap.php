@@ -66,11 +66,22 @@ final class EditorialMap
         return array_filter($rows,fn($item,$url)=>!isset($item['editor_url']) || in_array($url,$this->editor['standard_pages'],true),ARRAY_FILTER_USE_BOTH);
     }
 
+    /** Match decoded paths from installed modules, including imported product names. */
+    public static function pathKey(string $path): ?string
+    {
+        if (!preg_match('~^/(?!/)[\pL\pN\p{Pd}._/ +,&!=]*$~uD', $path)
+            || str_contains($path, '..') || str_contains($path, '//') || preg_match('~/(?:\./|\.$)~', $path)) {
+            return null;
+        }
+        return $path === '/' ? '/' : rtrim($path, '/');
+    }
+
     public function pages(): array
     {
         $entries = [];
         $add = function(string $url, string $title, string $edit, string $group, string $status='published', bool $menu=false) use (&$entries) {
-            if (!$this->allowed($edit) || !preg_match('~^/(?!/)[\pL\pN._/-]*$~uD', $url) || str_contains($url,'..')) {
+            $url = self::pathKey($url);
+            if ($url === null || !$this->allowed($edit)) {
                 return;
             }
             $entries[$url] = ['title'=>$title, 'slug'=>trim($url,'/') ?: 'home', 'status'=>$status, 'show_in_menu'=>$menu,
@@ -99,9 +110,22 @@ final class EditorialMap
                 error_log('CMS skipped incompatible editorial source '.$table);
                 continue;
             }
+            $aliases = [];
             foreach ($rows as $item) {
                 if ($item['slug'] !== '') {
-                    $add($prefix.ltrim($item['slug'],'/'), $item['title'], $edit.'?id='.(int)$item['id'], $label, $item['status']);
+                    // Browsers discard raw tabs in legacy links. Never override an exact path.
+                    $slugValue = (string) $item['slug'];
+                    if ($table === 'catalog_products' && str_contains($slugValue, "\t")) {
+                        $alias = $prefix.ltrim(str_replace("\t", '', $slugValue), '/');
+                        $aliases[$alias] = array_key_exists($alias, $aliases) ? null : $item;
+                        continue;
+                    }
+                    $add($prefix.ltrim($slugValue,'/'), $item['title'], $edit.'?id='.(int)$item['id'], $label, $item['status']);
+                }
+            }
+            foreach ($aliases as $alias => $item) {
+                if ($item !== null && !isset($entries[$alias])) {
+                    $add($alias, $item['title'], $edit.'?id='.(int)$item['id'], $label, $item['status']);
                 }
             }
         }
@@ -238,7 +262,8 @@ final class EditorialMap
             $ext = (new ModuleManager($container))->adminExtensions($pdo);
             $map = new self($pdo, $ext, $access, $user);
             $path = rawurldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
-            $item = $map->pages()[$path] ?? null;
+            $key = self::pathKey($path);
+            $item = $key !== null ? ($map->pages()[$key] ?? null) : null;
             $link = $item ? ($item['editor_url'] ?? '/admin/pages/edit?id='.(int)$item['id']) : '';
             $actions = $link ? '<a href="'.htmlspecialchars($link,ENT_QUOTES).'">Edytuj tę stronę</a>' : '';
             if ($map->allowed('/admin/business/cases')) {
