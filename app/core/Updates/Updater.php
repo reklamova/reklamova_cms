@@ -26,33 +26,63 @@ final class Updater
         'app/config/placements.example.php',
     ];
 
-    public function __construct(private array $container)
+    private const STALE_AFTER = 900;
+
+    /** @var array{backup_id?:string, log_id?:?int, package_id?:string, added?:string[], migrating?:bool} */
+    private array $state = [];
+
+    public function __construct(private array $container, private ?SiteProbe $probe = null)
     {
     }
 
-    public function apply(string $zipPath, array $package): array
+    /**
+     * @param bool $automatic automat wymaga działającej kontroli strony, człowiek może zaktualizować bez niej
+     */
+    public function apply(string $zipPath, array $package, bool $automatic = false): array
     {
+        @set_time_limit(0);
+        @ignore_user_abort(true);
+        $this->recoverInterrupted();
+
         $lock = $this->container['storage_path'] . '/update.lock';
         $this->ensureDirectory(dirname($lock));
-        if (is_file($lock)) {
+        $handle = @fopen($lock, 'x');
+        if ($handle === false) {
             throw new RuntimeException('Another update is already running.');
         }
+        fwrite($handle, date(DATE_ATOM));
+        fclose($handle);
 
-        if (file_put_contents($lock, date(DATE_ATOM)) === false) {
-            throw new RuntimeException('Cannot create update lock file: ' . $lock);
-        }
-        $backup = new BackupManager($this->container);
-        $backupId = null;
+        $maintenance = new Maintenance($this->container);
         $logId = $this->startUpdateLog($package);
+        $stagingPath = null;
+        $finished = false;
+        // Przekroczony limit czasu lub pamięci omija catch, więc strona wraca do kopii tutaj.
+        register_shutdown_function(function () use (&$finished): void {
+            if (!$finished) {
+                $this->recoverInterrupted(true);
+            }
+        });
 
         try {
+            $this->assertRequirements($package);
             $stagingPath = $this->extractToStaging($zipPath);
             $this->assertProtectedPathsAreClean($stagingPath);
+            $probe = $this->probe ?? new SiteProbe($this->container);
+            $baseline = $probe->baseline();
+            if ($automatic && $baseline === []) {
+                throw new RuntimeException('Nie można otworzyć strony przed aktualizacją, więc automat jej nie rusza.');
+            }
 
-            $backupId = $backup->createPreUpdateBackup($this->container['cms_version']);
-            $this->enableMaintenance();
+            $backupId = (new BackupManager($this->container))->createPreUpdateBackup($this->container['cms_version']);
+            $this->state = ['backup_id' => $backupId, 'log_id' => $logId, 'package_id' => (string) ($package['id'] ?? $package['package_id'] ?? ''), 'added' => [], 'migrating' => false];
+            $this->saveState();
+            $token = $maintenance->enable();
             $this->copyCoreFiles($stagingPath, $package);
+            $this->resetOpcache();
 
+            $this->state['migrating'] = true;
+            $this->saveState();
             $migrator = new Migrator($this->container);
             $migrator->runCoreMigrations();
             $migrator->runActiveModuleMigrations();
@@ -62,27 +92,124 @@ final class Updater
             if (!$health['php']['supported']) {
                 throw new RuntimeException('Health check failed after update.');
             }
-
-            $this->disableMaintenance();
-            $this->finishUpdateLog($logId, 'updated', $backupId);
-            return ['status' => 'updated', 'backup_id' => $backupId, 'package' => $package['package_id'] ?? null];
-        } catch (\Throwable $exception) {
-            if ($backupId !== null) {
-                $backup->restore($backupId);
+            $broken = $probe->regressions($baseline, $token);
+            if ($broken !== []) {
+                throw new RuntimeException('Po aktualizacji przestały działać: ' . implode(', ', $broken));
             }
 
-            $this->disableMaintenance();
+            @unlink($this->statePath());
+            $maintenance->disable();
+            $this->finishUpdateLog($logId, 'updated', $backupId);
+
+            return ['status' => 'updated', 'backup_id' => $backupId, 'package' => $package['package_id'] ?? null, 'checked_pages' => count($baseline)];
+        } catch (\Throwable $exception) {
+            $backupId = $this->state['backup_id'] ?? null;
+            $this->rollback();
             $this->finishUpdateLog($logId, 'failed', $backupId, $exception->getMessage());
             throw $exception;
         } finally {
+            $finished = true;
+            if ($stagingPath !== null) {
+                $this->removeStaging($stagingPath);
+            }
             @unlink($lock);
         }
+    }
+
+    /** Przywraca stronę po aktualizacji, której proces został przerwany. Wywołuje to też cron. */
+    public function recoverInterrupted(bool $now = false): bool
+    {
+        $lock = $this->container['storage_path'] . '/update.lock';
+        if (!$now && is_file($lock) && time() - (int) filemtime($lock) < self::STALE_AFTER) {
+            return false;
+        }
+
+        $guard = @fopen($this->container['storage_path'] . '/update-recover.lock', 'c');
+        if (!$now && $guard !== false && !flock($guard, LOCK_EX | LOCK_NB)) {
+            return false;
+        }
+
+        $state = is_file($this->statePath()) ? json_decode((string) file_get_contents($this->statePath()), true) : null;
+        if (is_array($state) && !empty($state['backup_id'])) {
+            $this->state = $state;
+            $this->rollback();
+            $this->finishUpdateLog(isset($state['log_id']) ? (int) $state['log_id'] : null, 'failed', (string) $state['backup_id'], 'Aktualizacja została przerwana. Przywrócono poprzednią wersję.');
+            @unlink($lock);
+            $packageId = (string) ($state['package_id'] ?? '');
+            UpdateRunner::rememberFailure($this->container, $packageId, 'Aktualizacja została przerwana.');
+            (new UpdateClient($this->container))->report('update-failed', ['package' => ['id' => $packageId], 'error' => 'Aktualizacja została przerwana.']);
+
+            return true;
+        }
+        @unlink($lock);
+
+        return false;
+    }
+
+    private function rollback(): void
+    {
+        if (!empty($this->state['backup_id'])) {
+            foreach ($this->state['added'] ?? [] as $relative) {
+                @unlink($this->targetPath((string) $relative));
+            }
+            // Baza wraca tylko wtedy, gdy mogły ją zmienić migracje. Inaczej zostają nowe zapytania i treści.
+            (new BackupManager($this->container))->restore((string) $this->state['backup_id'], !empty($this->state['migrating']));
+            $this->resetOpcache();
+            $this->clearCache();
+        }
+        $this->state = [];
+        @unlink($this->statePath());
+        (new Maintenance($this->container))->disable();
+    }
+
+    private function assertRequirements(array $package): void
+    {
+        $required = (string) ($package['requires']['php'] ?? '');
+        if (preg_match('/^>=\s*([0-9.]+)$/', $required, $match) && version_compare(PHP_VERSION, $match[1], '<')) {
+            throw new RuntimeException('Ta wersja wymaga PHP ' . $match[1] . ' lub nowszego.');
+        }
+    }
+
+    private function statePath(): string
+    {
+        return $this->container['storage_path'] . '/update-state.json';
+    }
+
+    private function saveState(): void
+    {
+        if (file_put_contents($this->statePath(), json_encode($this->state)) === false) {
+            throw new RuntimeException('Cannot save update state.');
+        }
+    }
+
+    private function resetOpcache(): void
+    {
+        if (function_exists('opcache_reset')) {
+            @opcache_reset();
+        }
+    }
+
+    private function removeStaging(string $path): void
+    {
+        if (!is_dir($path)) {
+            return;
+        }
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $item) {
+            $item->isDir() && !$item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+        }
+        @rmdir($path);
     }
 
     public function dryRun(string $zipPath, array $package): array
     {
         $stagingPath = $this->extractToStaging($zipPath);
         $this->assertProtectedPathsAreClean($stagingPath);
+        $migrations = $this->pendingMigrationNames($stagingPath);
+        $this->removeStaging($stagingPath);
 
         $health = (new HealthCheck($this->container))->run();
         $freeSpace = @disk_free_space($this->container['storage_path']);
@@ -100,13 +227,13 @@ final class Updater
         return [
             'status' => in_array(false, $checks, true) ? 'blocked' : 'ok',
             'checks' => $checks,
-            'migrations' => $this->pendingMigrationNames($stagingPath),
+            'migrations' => $migrations,
         ];
     }
 
     private function extractToStaging(string $zipPath): string
     {
-        $stagingPath = $this->container['storage_path'] . '/update-staging/' . date('YmdHis');
+        $stagingPath = $this->container['storage_path'] . '/update-staging/' . date('YmdHis') . '-' . bin2hex(random_bytes(3));
         $this->ensureDirectory($stagingPath);
 
         $zip = new ZipArchive();
@@ -174,17 +301,34 @@ final class Updater
 
     private function copyCoreFiles(string $stagingPath, array $package): void
     {
-        $filesPath = $stagingPath . '/files';
+        $files = [];
         foreach ($this->corePaths($package) as $relativePath) {
-            $source = $filesPath . '/' . $relativePath;
-            if (is_dir($source)) {
-                $this->mirrorDirectory($source, $this->targetPath($relativePath));
+            $source = $stagingPath . '/files/' . $relativePath;
+            if (is_file($source)) {
+                $files[$relativePath] = $source;
                 continue;
             }
-
-            if (is_file($source)) {
-                $this->copyFile($source, $this->targetPath($relativePath));
+            if (!is_dir($source)) {
+                continue;
             }
+            $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS));
+            foreach ($iterator as $item) {
+                $files[$relativePath . '/' . str_replace('\\', '/', $iterator->getSubPathName())] = $item->getPathname();
+            }
+        }
+
+        // Lista nowych plików jest zapisana przed kopiowaniem, żeby wycofanie usunęło także je.
+        foreach (array_keys($files) as $relative) {
+            if ($this->isProtectedRelativePath($relative) && !$this->isAllowedProtectedPackagePath($relative, false)) {
+                unset($files[$relative]);
+            } elseif (!is_file($this->targetPath($relative))) {
+                $this->state['added'][] = $relative;
+            }
+        }
+        $this->saveState();
+
+        foreach ($files as $relative => $source) {
+            $this->copyFile($source, $this->targetPath($relative));
         }
     }
 
@@ -214,72 +358,15 @@ final class Updater
         return array_values(array_filter($paths, static fn (string $path): bool => $path !== 'app/modules/custom'));
     }
 
-    private function mirrorDirectory(string $source, string $target): void
-    {
-        if (!is_dir($target)) {
-            $this->ensureDirectory($target);
-        }
-
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            $destination = $target . '/' . $iterator->getSubPathName();
-            if ($item->isDir()) {
-                if (!is_dir($destination)) {
-                    $this->ensureDirectory($destination);
-                }
-                continue;
-            }
-
-            if ($this->isProtectedPath($iterator->getSubPathName(), $target)) {
-                continue;
-            }
-
-            copy($item->getPathname(), $destination);
-        }
-    }
-
+    /** Podmiana przez rename: nikt nie trafi na plik zapisany do połowy. */
     private function copyFile(string $source, string $target): void
     {
-        $targetDir = dirname($target);
-        if (!is_dir($targetDir)) {
-            $this->ensureDirectory($targetDir);
+        $this->ensureDirectory(dirname($target));
+        $temporary = $target . '.rkv-new';
+        if (!@copy($source, $temporary) || !@rename($temporary, $target)) {
+            @unlink($temporary);
+            throw new RuntimeException('Nie można zapisać pliku: ' . $target);
         }
-
-        copy($source, $target);
-    }
-
-    private function isProtectedPath(string $subPath, string $target): bool
-    {
-        $rootPath = rtrim(str_replace('\\', '/', $this->container['root_path']), '/');
-        $targetPath = trim(str_replace('\\', '/', $target), '/');
-        $relativeTarget = ltrim(str_replace($rootPath, '', '/' . $targetPath), '/');
-        $candidate = trim($relativeTarget . '/' . str_replace('\\', '/', $subPath), '/');
-
-        foreach (self::PROTECTED_PATHS as $protectedPath) {
-            if ($candidate === $protectedPath || str_starts_with($candidate, $protectedPath . '/')) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function enableMaintenance(): void
-    {
-        $path = $this->container['storage_path'] . '/maintenance.lock';
-        $this->ensureDirectory(dirname($path));
-        if (file_put_contents($path, date(DATE_ATOM)) === false) {
-            throw new RuntimeException('Cannot create maintenance lock file: ' . $path);
-        }
-    }
-
-    private function disableMaintenance(): void
-    {
-        @unlink($this->container['storage_path'] . '/maintenance.lock');
     }
 
     private function clearCache(): void

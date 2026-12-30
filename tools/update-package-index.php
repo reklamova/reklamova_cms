@@ -32,6 +32,7 @@ if (!is_array($packages)) {
 $packages = array_values(array_filter($packages, static function (array $package) use ($entry): bool {
     return ($package['id'] ?? '') !== $entry['id'];
 }));
+$entry['published_at'] = $entry['published_at'] ?? date(DATE_ATOM);
 $packages[] = $entry;
 
 usort($packages, static function (array $a, array $b): int {

@@ -20,9 +20,8 @@ use Reklamova\Cms\Support\Config;
 use Reklamova\Cms\Support\Mailer;
 use Reklamova\Cms\Support\Url;
 use Reklamova\Cms\Themes\ThemeManager;
-use Reklamova\Cms\Updates\PackageVerifier;
 use Reklamova\Cms\Updates\UpdateClient;
-use Reklamova\Cms\Updates\Updater;
+use Reklamova\Cms\Updates\UpdateRunner;
 
 final class AdminController
 {
@@ -1137,42 +1136,12 @@ final class AdminController
                 }
 
                 if ($action === 'dry_run') {
-                    $package = $check['body']['package'] ?? null;
-                    if (empty($check['body']['update_available']) || !is_array($package)) {
-                        throw new \RuntimeException('Brak dostępnej aktualizacji do sprawdzenia.');
-                    }
-
-                    $zipPath = $client->downloadPackage($package);
-                    $trustedKeys = require $this->container['app_path'] . '/core/Updates/trusted_keys.php';
-                    $channel = $status['update_channel'] ?? 'stable';
-                    $publicKey = (string) ($trustedKeys[$channel] ?? '');
-                    $manifest = (new PackageVerifier($publicKey))->verify(
-                        $zipPath,
-                        (string) ($package['sha256'] ?? ''),
-                        (string) ($package['signature'] ?? '')
-                    );
-                    $result['dry_run'] = (new Updater($this->container))->dryRun($zipPath, array_merge($package, $manifest));
+                    $result['dry_run'] = (new UpdateRunner($this->container, $client))->dryRun($check);
                 }
 
                 if ($action === 'apply') {
                     $package = $check['body']['package'] ?? null;
-                    if (empty($check['body']['update_available']) || !is_array($package)) {
-                        throw new \RuntimeException('Brak dostępnej aktualizacji dla tej instalacji.');
-                    }
-
-                    $client->report('update-started', ['package' => $package]);
-                    $zipPath = $client->downloadPackage($package);
-                    $trustedKeys = require $this->container['app_path'] . '/core/Updates/trusted_keys.php';
-                    $channel = $status['update_channel'] ?? 'stable';
-                    $publicKey = (string) ($trustedKeys[$channel] ?? '');
-                    $manifest = (new PackageVerifier($publicKey))->verify(
-                        $zipPath,
-                        (string) ($package['sha256'] ?? ''),
-                        (string) ($package['signature'] ?? '')
-                    );
-
-                    $apply = (new Updater($this->container))->apply($zipPath, array_merge($package, $manifest));
-                    $client->report('update-finished', ['package' => $package, 'result' => $apply]);
+                    $apply = (new UpdateRunner($this->container, $client))->apply($check);
                     $this->activity->log($user, 'cms.updated', 'update', null, ['version' => $this->container['cms_version']], ['package' => $package, 'result' => $apply]);
                     $result['apply'] = $apply;
                     $redirectPath = $this->permissions->can($user, 'manage_updates') ? '/admin/system?updated=1' : '/admin/updates?updated=1';
@@ -1180,7 +1149,6 @@ final class AdminController
                 }
             } catch (\Throwable $exception) {
                 $error = $exception->getMessage();
-                $client->report('update-failed', ['error' => $error]);
             }
         }
 
