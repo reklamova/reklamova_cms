@@ -91,10 +91,44 @@ function checkUpdate(array $config): array
         'update_available' => true,
         'current_version' => $currentVersion,
         'latest_version' => $candidate['version'],
+        'auto_update' => autoUpdateAllowed($config, $license, $candidate),
         'minimum_php' => $candidate['minimum_php'] ?? '8.3',
         'package' => publicPackagePayload($candidate),
         'module_policy' => $modulePolicy,
     ]];
+}
+
+/**
+ * Wydanie z "auto_update" rozchodzi się samo, każda strona o innej porze w ciągu doby.
+ * Pierwsza nieudana aktualizacja zatrzymuje automat dla tego wydania na pozostałych stronach.
+ */
+function autoUpdateAllowed(array $config, array $license, array $package): bool
+{
+    if (empty($package['auto_update']) || ($license['auto_update'] ?? true) === false) {
+        return false;
+    }
+
+    $published = strtotime((string) ($package['published_at'] ?? ''));
+    $hours = max(0, (int) ($package['rollout_hours'] ?? 24));
+    $site = (string) ($license['site_id'] ?? '') ?: (string) ($license['domain'] ?? '');
+    if ($published === false || $site === '') {
+        return false;
+    }
+    $delay = $hours > 0 ? (crc32($site) % ($hours * 3600)) : 0;
+    if (time() < $published + $delay) {
+        return false;
+    }
+
+    foreach (glob(rtrim((string) $config['reports_path'], '/\\') . '/update-failed-*.jsonl') ?: [] as $file) {
+        foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+            $report = json_decode($line, true);
+            if (($report['payload']['package']['id'] ?? null) === ($package['id'] ?? '')) {
+                return false;
+            }
+        }
+    }
+
+    return true;
 }
 
 function modulePolicyFor(array $config, array $license): ?array

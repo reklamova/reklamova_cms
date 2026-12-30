@@ -14,6 +14,8 @@ use Reklamova\Cms\Pages\PageRenderer;
 use Reklamova\Cms\Pages\PageRepository;
 use Reklamova\Cms\Support\Config;
 use Reklamova\Cms\Support\Url;
+use Reklamova\Cms\Updates\Maintenance;
+use Reklamova\Cms\Updates\Scheduler;
 use Reklamova\Cms\Updates\UpdateClient;
 
 final class Application
@@ -24,11 +26,21 @@ final class Application
 
     public function handlePublic(): void
     {
+        $scheduler = new Scheduler($this->container);
+        $scheduler->recover();
+        $maintenance = new Maintenance($this->container);
+        $maintenance->refreshForProbe($_SERVER);
+        if ($maintenance->blocks($_SERVER)) {
+            $maintenance->respond();
+            return;
+        }
+
         $installer = new Installer($this->container);
         if (!$installer->isInstalled()) {
             (new InstallController($this->container))->handle();
             return;
         }
+        $scheduler->runAfterResponse();
 
         try {
             $pdo = (new ConnectionFactory($this->container))->make();
@@ -49,6 +61,14 @@ final class Application
 
     public function handleAdmin(): void
     {
+        (new Scheduler($this->container))->recover();
+        $maintenance = new Maintenance($this->container);
+        $maintenance->refreshForProbe($_SERVER);
+        if ($maintenance->blocks($_SERVER)) {
+            $maintenance->respond();
+            return;
+        }
+
         if (!(new Installer($this->container))->isInstalled()) {
             (new InstallController($this->container))->handle();
             return;

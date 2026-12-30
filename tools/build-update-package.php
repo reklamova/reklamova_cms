@@ -155,6 +155,8 @@ $indexEntry = [
     'signature' => $signature,
     'signature_algorithm' => 'ed25519',
     'minimum_php' => '8.3',
+    // Bez --auto-update nową wersję widać w panelu, ale każdą stronę trzeba zaktualizować ręcznie.
+    'auto_update' => flag('auto-update'),
 ];
 
 file_put_contents(rtrim($outDir, '/\\') . '/index-entry-' . $packageId . '.json', json_encode($indexEntry, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));

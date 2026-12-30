@@ -36,7 +36,7 @@ final class BackupManager
         return $backupId;
     }
 
-    public function restore(string $backupId): void
+    public function restore(string $backupId, bool $withDatabase = true): void
     {
         $backupPath = $this->container['storage_path'] . '/backups/' . basename($backupId);
         $zipPath = $backupPath . '/core-files.zip';
@@ -50,11 +50,24 @@ final class BackupManager
             throw new RuntimeException('Cannot open backup archive.');
         }
 
-        $zip->extractTo($this->container['root_path']);
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $name = (string) $zip->getNameIndex($index);
+            if (str_ends_with($name, '/')) {
+                continue;
+            }
+            // Katalog publiczny bywa poza katalogiem CMS, więc każdy plik wraca tam, skąd pochodzi.
+            $target = $this->sourcePath($name);
+            $this->ensureDirectory(dirname($target));
+            $content = $zip->getFromIndex($index);
+            if ($content === false || @file_put_contents($target . '.rkv-old', $content) === false || !@rename($target . '.rkv-old', $target)) {
+                $zip->close();
+                throw new RuntimeException('Cannot restore file: ' . $target);
+            }
+        }
         $zip->close();
 
         $databasePath = $backupPath . '/database.sql.gz';
-        if (is_file($databasePath)) {
+        if ($withDatabase && is_file($databasePath)) {
             $this->restoreDatabase($databasePath);
         }
     }
