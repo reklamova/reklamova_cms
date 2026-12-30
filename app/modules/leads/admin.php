@@ -59,19 +59,19 @@ return static function (array $container, PDO $pdo, array $module): array {
                 $statusOptions .= '<option value="' . $h($value) . '"' . ((string) $lead['status'] === $value ? ' selected' : '') . '>' . $h($label) . '</option>';
             }
             $statusCell = $canManage
-                ? '<form method="post" class="lead-status-form">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $lead['id'] . '"><select name="status">' . $statusOptions . '</select><textarea name="note" placeholder="Notatka">' . $h($lead['note']) . '</textarea><button>Zapisz</button></form>'
+                ? '<form method="post" class="lead-status-form">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $lead['id'] . '"><select name="status">' . $statusOptions . '</select><textarea name="note" placeholder="Notatka">' . $h($lead['note']) . '</textarea><button class="secondary">Zapisz</button></form>'
                 : '<b>' . $h($statuses[(string) $lead['status']] ?? $lead['status']) . '</b><br><small>' . $h($lead['note']) . '</small>';
             $rows .= '<tr><td><b>' . $h($lead['name'] ?: 'Bez nazwy') . '</b><br>' . $mail . '<br>' . $phone . '</td>'
                 . '<td>' . $h($source) . '</td>'
                 . '<td>' . nl2br($h($lead['message'])).$detail . '</td>'
-                . '<td>' . $h($lead['created_at']) . '</td>'
+                . '<td>' . $h(date('d.m.Y, H:i', strtotime((string) $lead['created_at']) ?: 0)) . '</td>'
                 . '<td>' . $statusCell . '</td></tr>';
         }
 
         $counts=$pdo->query("SELECT COUNT(*) AS all_count,COUNT(CASE WHEN status='new' THEN 1 END) AS new_count FROM cms_leads")->fetch(PDO::FETCH_ASSOC);
         $notice=($hook=$view->editor('lead_notice')) ? $hook() : '';
         $content=($notice ? '<p class="notice" role="status">'.$h($notice).'</p>' : '')
-            .'<section class="panel"><h2>Skrzynka zapytań</h2><p>Nowe <strong>'.$counts['new_count'].'</strong> · Wszystkie <strong>'.$counts['all_count'].'</strong> · Wyniki <strong>'.$leads['total'].'</strong></p><form method="get" class="rkv-toolbar"><label>Wyszukaj<input type="search" name="q" value="'.$h($query).'" placeholder="Kontakt lub wiadomość"></label><label>Status<select name="status">'.$options.'</select></label><button>Filtruj</button></form></section>'
+            .'<section class="panel"><p>Nowe: <strong>'.$counts['new_count'].'</strong>, wszystkie: <strong>'.$counts['all_count'].'</strong>'.($query!==''||$filter!=='' ? ', znalezione: <strong>'.$leads['total'].'</strong>' : '').'</p><form method="get" class="rkv-toolbar filters"><label>Szukaj<input type="search" name="q" value="'.$h($query).'" placeholder="Kontakt lub wiadomość"></label><label>Status<select name="status">'.$options.'</select></label><button class="secondary">Szukaj</button></form></section>'
             . '<table class="rkv-stack rkv-inbox"><thead><tr><th>Kontakt</th><th>Źródło</th><th>Wiadomość</th><th>Data</th><th>Status</th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Brak pasujących zapytań.</td></tr>') . '</tbody></table>';
 
         foreach ([$leads['page']-1=>'Poprzednia', $leads['page']+1=>'Następna'] as $page=>$caption) {

@@ -38,42 +38,96 @@ final class AdminView
         }
 
         header('Cache-Control: private, no-store');
-        $nav = $this->navigation($user);
-        $accountLabel = $this->isInternalUser($user) ? 'Agencja Reklamova' : 'Panel klienta';
-        $displayName = htmlspecialchars((string) ($user['name'] ?: $user['email']), ENT_QUOTES, 'UTF-8');
-        $account = '<form method="post" action="/admin/logout" class="logout">' . Csrf::field()
-            . '<span><b>' . $displayName . '</b><small>' . htmlspecialchars($accountLabel, ENT_QUOTES, 'UTF-8') . '</small></span><button>Wyloguj</button></form>';
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
-        if ($path !== '/admin' && $this->isInternalUser($user) && !str_contains($content, 'screen-help')) {
-            $record = $this->registry->recordForRoute($path);
-            if ($record) {
-                $content = $this->registry->helpHtml($record, $this->isInternalUser($user) ? 'internal' : 'client') . $content;
-            }
+        $lead = '';
+        if ($path !== '/admin' && !str_contains($content, 'system-hero') && !str_contains($content, 'rkv-hint') && !isset($_GET['id']) && !isset($_GET['new'])) {
+            $lead = (string) ($this->registry->recordForRoute($path)['public_description'] ?? '');
         }
+        $back = isset($_GET['id']) || isset($_GET['new']) ? $path : (str_ends_with($path, '/edit') ? substr($path, 0, -5) : '');
+        $back = $back !== '' ? '<a class="topbar-back" href="' . htmlspecialchars($back, ENT_QUOTES, 'UTF-8') . '">Wróć do listy</a>' : '';
+        $lead = $lead !== '' ? '<p class="topbar-lead">' . htmlspecialchars($lead, ENT_QUOTES, 'UTF-8') . '</p>' : '';
 
         echo '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . ' - Reklamova CMS</title>'
             . '<link rel="icon" type="image/svg+xml" href="/assets/core/reklamova-favicon.svg?v=0c5b39298749">'
             . '<link rel="stylesheet" href="' . $adminCss . '">'
-            . '<link rel="stylesheet" href="/assets/core/editor.css?v=091.1"><script defer src="/assets/core/editor.js?v=091.1"></script>'
+            . '<link rel="stylesheet" href="/assets/core/editor.css?v=' . rawurlencode($this->adminAssetVersion('editor.css')) . '"><script defer src="/assets/core/editor.js?v=' . rawurlencode($this->adminAssetVersion('editor.js')) . '"></script>'
             . '</head><body data-editor-index="' . htmlspecialchars((string)$this->editor('sitemap',''), ENT_QUOTES, 'UTF-8') . '" data-editor-mode="' . ($this->isInternalUser($user) ? 'agency' : 'client') . '" data-media-access="' . (int)($this->permissions?->can($user,'manage_media') ?? false) . '"><div class="layout">'
-            . $nav
-            . '<main class="main"><header class="topbar"><div class="topbar-title"><span class="topbar-kicker">Panel CMS</span><h1>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1></div><div class="topbar-actions"><a class="view-site-link" href="/" target="_blank" rel="noopener">Zobacz stronę</a>' . $account . '</div></header>'
+            . $this->sidebar($user)
+            . '<main class="main"><header class="topbar"><div class="topbar-title">' . $back . '<h1>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1>' . $lead . '</div><div class="topbar-actions"><a class="view-site-link" href="/" target="_blank" rel="noopener">Zobacz stronę' . self::icon('external') . '</a></div></header>'
             . '<section class="content">' . $content . '</section></main>'
-            . '</div></body></html>';
+            // Bez defer: porządkuje listy przed pierwszym wyświetleniem ekranu.
+            . '</div><script src="/assets/core/admin.js?v=' . rawurlencode($this->adminAssetVersion('admin.js')) . '"></script></body></html>';
     }
 
-    private function navigation(array $user): string
+    private function sidebar(array $user): string
     {
-        return '<aside class="sidebar">' . $this->brandHtml() . '<nav>' . $this->groupedNavigation($user) . '</nav></aside>';
+        $name = htmlspecialchars((string) ($user['name'] ?: $user['email']), ENT_QUOTES, 'UTF-8');
+
+        return '<aside class="sidebar">' . $this->brandHtml()
+            . '<button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="cms-navigation">Menu</button>'
+            . '<nav id="cms-navigation" aria-label="Menu panelu">' . $this->groupedNavigation($user) . '</nav>'
+            . '<div class="sidebar-foot"><button type="button" class="editor-help" data-guide>' . self::icon('help') . 'Pomoc</button>'
+            . '<form method="post" action="/admin/logout" class="logout">' . Csrf::field() . '<span title="' . $name . '"><b>' . $name . '</b></span><button>Wyloguj</button></form></div></aside>';
+    }
+
+    /** Ikony liniowe 24x24. Nazwa nieznana daje ikonę strony. */
+    public static function icon(string $name): string
+    {
+        $paths = [
+            'home' => '<path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+            'page' => '<path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5M9 13h6M9 17h4"/>',
+            'image' => '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="m4 18 5-5 3 3 4-4 4 4"/>',
+            'product' => '<path d="m12 3 8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>',
+            'folder' => '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+            'mail' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+            'book' => '<path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>',
+            'star' => '<path d="m12 3.500 2.600 5.300 5.900.9-4.200 4.100 1 5.800-5.300-2.800-5.300 2.800 1-5.800L3.500 9.700l5.900-.9z"/>',
+            'case' => '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12.500h18"/>',
+            'question' => '<path d="M4 5h16v12h-8l-4 3.500V17H4zM10 9.500a2 2 0 1 1 2.500 2c-.4.1-.5.3-.5.7M12 14.500v.01"/>',
+            'tag' => '<path d="M4 4h8l8 8-8 8-8-8zM8.500 8.500v.01"/>',
+            'layers' => '<path d="m12 4 9 4.500-9 4.500-9-4.500zM3 13l9 4.500 9-4.500"/>',
+            'download' => '<path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M4 20h16"/>',
+            'calculator' => '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.500 7h7M9 12v.01M12 12v.01M15 12v.01M9 16v.01M12 16v.01M15 16v.01"/>',
+            'megaphone' => '<path d="M4 10v4h3l9 4.500v-13L7 10zM19 10v4M8 14l1 6h2"/>',
+            'settings' => '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+            'tool' => '<path d="M14.500 6.500a4 4 0 0 1 5-1l-3 3 .5 2 2 .5 3-3a4.500 4.500 0 0 1-6 5.500L9 21a2.100 2.100 0 0 1-3-3l7.500-7a4.500 4.500 0 0 1 1-4.500z" transform="translate(-1.500 -.5)"/>',
+            'help' => '<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 16.800v.01"/>',
+            'external' => '<path d="M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9"/>',
+            'search' => '<circle cx="11" cy="11" r="7"/><path d="m16.500 16.500 4 4"/>',
+        ];
+
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($paths[$name] ?? $paths['page']) . '</svg>';
+    }
+
+    public static function iconForPath(string $href): string
+    {
+        return self::icon(match (true) {
+            $href === '/admin' || str_starts_with($href, '/admin/pages/edit') => 'home',
+            str_contains($href, 'media') => 'image',
+            str_contains($href, 'categor') => 'folder',
+            str_contains($href, 'product') => 'product',
+            str_contains($href, 'lead') || str_contains($href, 'form') => 'mail',
+            str_contains($href, 'knowledge') || str_contains($href, 'article') || str_contains($href, 'news') || str_contains($href, 'blog') => 'book',
+            str_contains($href, 'cases') || str_contains($href, 'realiz') => 'star',
+            str_contains($href, 'services') => 'case',
+            str_contains($href, 'faq') => 'question',
+            str_contains($href, 'promo') => 'tag',
+            str_contains($href, 'catalog') || str_contains($href, 'download') => 'download',
+            str_contains($href, 'calculator') => 'calculator',
+            str_contains($href, 'landing') => 'megaphone',
+            str_contains($href, 'home') => 'home',
+            str_contains($href, 'business') || str_contains($href, 'trust') => 'layers',
+            default => 'page',
+        });
     }
 
     private function groupedNavigation(array $user): string
     {
         $groups = [
             '' => [
-                $this->menuItem('/admin', 'Pulpit', 'view_dashboard', 10, true, true),
+                $this->menuItem('/admin', 'Start', 'view_dashboard', 10, true, true),
             ],
             'Treści' => [
                 $this->menuItem('/admin/pages', 'Podstrony', 'manage_pages', 20, true, true),
@@ -109,7 +163,8 @@ final class AdminView
         }
         if (isset($nav['/admin/leads']) && $this->editor('unread') && $this->canSeeMenuItem($user,$nav['/admin/leads'])) {
             $unread = ($this->editor('unread'))();
-            $nav['/admin/leads']['label'] = 'Zapytania ofertowe'.($unread ? ' ('.$unread.' nowych)' : '');
+            $nav['/admin/leads']['label'] = 'Zapytania ofertowe';
+            $nav['/admin/leads']['count'] = (int) $unread;
             $nav['/admin/leads']['menu_group'] = 'Kontakt';
         }
         foreach (array_replace($nav,$this->editor('navigation',[])) as $href => $item) {
@@ -142,7 +197,10 @@ final class AdminView
         $specific = array_filter(array_keys($this->editor('navigation',[])), static fn($key)=>str_contains($key,'?') && $matches($key));
         foreach ($groups as $group => $items) {
             usort($items, static fn (array $a, array $b): int => ((int) ($a['sort_order'] ?? 500)) <=> ((int) ($b['sort_order'] ?? 500)));
+            // Rzadko używane ekrany czekają zwinięte, żeby menu pokazywało to, co można edytować na stronie.
+            $folded = in_array($group, ['Ustawienia', 'Reklamova'], true);
             $groupLinks = '';
+            $groupActive = false;
             foreach ($items as $item) {
                 if (!$this->canSeeMenuItem($user, $item)) {
                     continue;
@@ -151,17 +209,43 @@ final class AdminView
                 $href = (string) ($item['href'] ?? '#');
                 $label = (string) ($item['label'] ?? $href);
                 $active = $specific ? in_array($href,$specific,true) : ($matches($href) || ($href !== '/admin' && str_starts_with($currentPath,$href.'/') && !isset($this->editor['navigation'][$currentPath])));
-                $groupLinks .= '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '"' . ($active ? ' aria-current="page"' : '') . '>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</a>';
+                $groupActive = $groupActive || $active;
+                $count = (int) ($item['count'] ?? 0);
+                $groupLinks .= '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '"' . ($active ? ' aria-current="page"' : '') . '>' . ($folded ? '' : self::iconForPath($href))
+                    . '<span>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>' . ($count > 0 ? '<span class="nav-count" aria-label="' . $count . ' nowych">' . $count . '</span>' : '') . '</a>';
             }
 
             if ($groupLinks !== '') {
-                $group=['Treści'=>'Zarządzanie stroną','Kontakt'=>'Klienci'][$group] ?? $group;
-                $section = $group !== '' ? '<div class="nav-section">' . htmlspecialchars($group, ENT_QUOTES, 'UTF-8') . '</div>' : '';
-                $links .= $section . $groupLinks;
+                $group=['Treści'=>'Twoja strona','Kontakt'=>'Klienci'][$group] ?? $group;
+                $heading = htmlspecialchars($group, ENT_QUOTES, 'UTF-8');
+                $links .= $folded
+                    ? '<details class="nav-group"' . ($groupActive ? ' open' : '') . '><summary>' . self::icon($group === 'Reklamova' ? 'tool' : 'settings') . $heading . '</summary>' . $groupLinks . '</details>'
+                    : ($group !== '' ? '<div class="nav-section">' . $heading . '</div>' : '') . $groupLinks;
             }
         }
 
-        return $links.'<button type="button" class="editor-help" data-guide>Pomoc</button>';
+        return $links;
+    }
+
+    /**
+     * Ekrany z treścią strony, które to konto może otworzyć (także z modułów klienta).
+     *
+     * @return array<string, string>
+     */
+    public function contentNavigation(array $user): array
+    {
+        $found = [];
+        foreach (array_replace($this->extraNavigation, $this->editor('navigation', [])) as $href => $item) {
+            $href = (string) $href;
+            $item = is_array($item) ? $item : ['label' => (string) $item];
+            $item['permission'] = (string) ($item['permission'] ?? $this->permissionForPath($href));
+            $group = (string) ($item['menu_group'] ?? $this->groupForPath($href));
+            if ($href !== '/admin/business' && in_array($group, ['Treści', 'Oferta', 'Marketing'], true) && $this->canSeeMenuItem($user, $item)) {
+                $found[$href] = $this->friendlyMenuLabel((string) ($item['label'] ?? $href), $href);
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -265,10 +349,10 @@ final class AdminView
         return in_array($role, ['super_admin', 'reklamova_admin', 'reklamova', 'developer'], true);
     }
 
-    private function adminAssetVersion(): string
+    private function adminAssetVersion(string $file = 'admin.css'): string
     {
         $root = dirname(__DIR__, 3);
-        foreach ([$root . '/public_html/assets/core/admin.css', $root . '/public/assets/core/admin.css'] as $path) {
+        foreach ([$root . '/public_html/assets/core/' . $file, $root . '/public/assets/core/' . $file] as $path) {
             if (is_file($path)) {
                 return (string) filemtime($path);
             }
@@ -290,10 +374,8 @@ final class AdminView
             ? '<img class="brand-client-logo" src="' . htmlspecialchars($clientLogo, ENT_QUOTES, 'UTF-8') . '" alt="' . htmlspecialchars($clientName, ENT_QUOTES, 'UTF-8') . '" onerror="this.hidden=true;this.nextElementSibling.hidden=false">' . $clientText
             : $clientText;
 
-        return '<a class="brand" href="/admin" aria-label="' . htmlspecialchars($clientName, ENT_QUOTES, 'UTF-8') . ' x Reklamova CMS">'
+        return '<a class="brand" href="/admin" aria-label="' . htmlspecialchars($clientName, ENT_QUOTES, 'UTF-8') . ', panel strony">'
             . '<span class="brand-client">' . $client . '</span>'
-            . '<span class="brand-separator">x</span>'
-            . '<span class="brand-core"><img src="/assets/core/reklamova-logo.svg" alt="Reklamova"></span>'
             . '</a>';
     }
 

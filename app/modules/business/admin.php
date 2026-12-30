@@ -19,7 +19,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             'label' => 'Oferta i usługi',
             'singular' => 'usługę',
             'title_field' => 'title',
-            'columns' => ['title' => 'Nazwa', 'slug' => 'URL', 'status' => 'Status'],
+            'columns' => ['title' => 'Nazwa', 'slug' => 'Adres', 'status' => 'Status'],
             'fields' => [
                 'title' => ['label' => 'Nazwa usługi', 'type' => 'text', 'required' => true],
                 'slug' => ['label' => 'Adres podstrony', 'type' => 'text'],
@@ -38,7 +38,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             'label' => 'Obszar działania',
             'singular' => 'lokalizację',
             'title_field' => 'name',
-            'columns' => ['name' => 'Nazwa', 'region' => 'Region', 'slug' => 'URL', 'status' => 'Status'],
+            'columns' => ['name' => 'Nazwa', 'region' => 'Region', 'slug' => 'Adres', 'status' => 'Status'],
             'fields' => [
                 'name' => ['label' => 'Miejscowość / obszar', 'type' => 'text', 'required' => true],
                 'slug' => ['label' => 'Adres podstrony', 'type' => 'text'],
@@ -272,7 +272,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             $revision=$edit && !$failed ? $history($id)->selected() : null;
             if ($revision) { $message.='<p class="notice">Wczytano poprzednią wersję. Sprawdź ją i zapisz, aby przywrócić.</p>'; }
             $model=$failed ? array_replace($edit ?: [],$_POST) : ($revision ?? ($edit ?: []));
-            $form='<section class="panel"><div class="page-editor__head"><h2>'.($edit?'Edytuj':'Dodaj').' '.$h($section['singular']).'</h2><a href="'.$section['route'].'">Wróć do listy</a></div><form method="post" class="privacy-settings-grid" data-content-form>'.Csrf::field();
+            $form='<section class="panel"><div class="page-editor__head"><h2>'.($edit?'Edytuj':'Dodaj').' '.$h($section['singular']).'</h2></div><form method="post" class="privacy-settings-grid" data-content-form>'.Csrf::field();
             if($edit) { $form.='<input type="hidden" name="id" value="'.$id.'">'; }
             $more='';
             foreach($section['fields'] as $name=>$field) {
@@ -297,8 +297,8 @@ return static function (array $container, PDO $pdo, array $module): array {
                 } else { $form.=$fieldHtml($name,$field,$model); }
             }
             if ($extra=$view->editor('business_fields')) { $form.=$extra($type,$model,$failed || $revision!==null); }
-            if ($more!=='') { $form.='<details class="field field--wide rkv-more"><summary>Adres i widoczność w Google</summary>'.$more.'</details>'; }
-            $form.='<div class="field field--wide"><div class="actions"><button>Zapisz</button>';
+            if ($more!=='') { $form.='<details class="field field--wide rkv-more"><summary>Wygląd w Google i adres strony</summary>'.$more.'</details>'; }
+            $form.='<div class="field field--wide"><div class="actions"><button>Zapisz zmiany</button>';
             if ($view->editor('business_preview') && in_array($type,$view->editor('business_previews',['services','cases']),true)) {
                 $form.='<button class="secondary" name="action" value="preview" formtarget="_blank"'.($type==='faqs'?' formaction="/admin/business/faqs#pytania"':'').'>Podgląd zmian</button>';
             }
@@ -344,9 +344,8 @@ return static function (array $container, PDO $pdo, array $module): array {
             $head .= '<th>' . $h($label) . '</th>';
         }
         $head .= '<th></th></tr>';
-        $list = '<section class="panel"><h2>' . $h($section['label']) . '</h2><table class="rkv-stack"><thead>' . $head . '</thead><tbody>' . ($rows ?: '<tr><td colspan="' . (count($section['columns']) + 1) . '">Brak elementów.</td></tr>') . '</tbody></table></section>';
+        $list = '<section class="panel"><table class="rkv-stack"><thead>' . $head . '</thead><tbody>' . ($rows ?: '<tr><td colspan="' . (count($section['columns']) + 1) . '">Brak elementów.</td></tr>') . '</tbody></table></section>';
 
-        $start='<div class="actions"><a class="button" href="'.$section['route'].'?new=1">Dodaj '.$h($section['singular']).'</a></div>';
         $info=[
             'services'=>'Opis i zdjęcia usługi w ofercie oraz na jej własnej podstronie.',
             'cases'=>'Zdjęcia i opis projektu w portfolio. Wybrane realizacje zobaczysz również na stronie głównej.',
@@ -356,7 +355,8 @@ return static function (array $container, PDO $pdo, array $module): array {
             'testimonials'=>'Wypowiedzi klientów w sekcji opinii.',
             'ctas'=>'Przyciski kontaktu w wybranych sekcjach.',
         ];
-        $intro='<p class="rkv-hint">'.$h($info[$type] ?? '').'</p>';
+        $start='<section class="system-hero"><div><p>'.$h($info[$type] ?? '').'</p></div><a class="button" href="'.$section['route'].'?new=1">Dodaj '.$h($section['singular']).'</a></section>';
+        $intro='';
         if ($type==='services' && $collection) { $intro.='<p class="rkv-hint">Pytania do usługi przypiszesz w sekcji <a href="/admin/business/faqs">Najczęstsze pytania</a>. <a href="'.$h($view->editor('menu_editor')).'#przyciski">Zmień wspólny przycisk wyceny</a>.</p>'; }
         if ($type==='cases' && $collection) {
             $intro.='<p class="rkv-hint">Przycisk wyceny na końcu opisu jest wspólny dla wszystkich realizacji. <a href="'.$h($view->editor('menu_editor')).'#przyciski">Edytuj tekst przycisku</a>.</p>';
@@ -385,7 +385,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             $grid .= '<div class="metric"><span>' . $h($label) . '</span><b>' . (int) $value . '</b></div>';
         }
         $grid .= '</div>';
-        $content = $tabs('dashboard') . '<section class="panel system-hero"><div><span class="eyebrow">Treści strony głównej</span><h2>Sekcje i elementy strony firmowej</h2><p>Zarządzaj usługami, lokalnymi podstronami, realizacjami, opiniami, FAQ, zespołem i wezwaniami do działania. To treści, które motyw klienta może wykorzystać na stronie głównej, landing pageach i podstronach SEO.</p></div><a class="button" href="/admin/business/services?new=1">Dodaj usługę</a></section>' . $grid;
+        $content = $tabs('dashboard') . '<section class="panel system-hero"><div><p>Wybierz rodzaj treści z zakładek powyżej.</p></div><a class="button" href="/admin/business/services?new=1">Dodaj usługę</a></section>' . $grid;
         $view->render('Strona główna', $content, $user);
     };
 

@@ -69,6 +69,8 @@
   const uploads=one('form[data-uploads]');
   if(uploads && token) {
     const input=one('[type=file]',uploads);
+    // Wgrywanie zaczyna się zaraz po wyborze plików.
+    one('button',uploads).hidden=true;
     let busy=false;
     const run=async files=>{
       if(busy) return;
@@ -204,7 +206,38 @@
     }
     paint();
   }
+  // Zapis „nazwa | wartość” w osobnych polach zamiast ręcznego pisania kresek.
+  function pairs(field,hints,addLabel){
+    field.nextElementSibling?.matches('.rkv-pairs') && field.nextElementSibling.remove();
+    field.hidden=true;
+    const wrap=el('div','','rkv-pairs');wrap.dataset.columns=hints.length;
+    const save=()=>{
+      field.value=all('.rkv-pair',wrap).map(row=>all('input,textarea',row).map(i=>i.value.replace(/\|/g,'/').replace(/\s+/g,' ').trim())).filter(cells=>cells.some(Boolean)).map(cells=>cells.join(' | ').replace(/( \| )+$/,'')).join('\n');
+      changed(field);
+    };
+    const add=button(addLabel,()=>{one('input',row([])).focus();});
+    function row(cells){
+      const box=el('div','','rkv-pair');
+      hints.forEach((hint,i)=>{
+        const input=el(i===1?'textarea':'input');input.value=cells[i]||'';input.placeholder=hint;input.setAttribute('aria-label',hint.split(',')[0]);
+        input.addEventListener('input',event=>{event.stopPropagation();save();});box.append(input);
+      });
+      box.append(button('Usuń',()=>{box.remove();save();}));
+      add.before(box);
+      return box;
+    }
+    wrap.append(add);
+    const lines=field.value.split(/\r?\n/).filter(line=>line.trim());
+    for(const line of lines){
+      const cells=line.split('|').map(cell=>cell.trim());
+      if(cells.length>hints.length) cells.splice(hints.length-1,cells.length,cells.slice(hints.length-1).join('/'));
+      row(cells);
+    }
+    if(!lines.length) row([]);
+    field.after(wrap);
+  }
   function enhance(root){
+    all('textarea[data-pairs]',root).forEach(field=>pairs(field,field.dataset.pairs.split('|'),'Dodaj kolejny'));
     if(!mediaAccess) return;
     all('input[data-image],select[name="featured_image"],select[name="og_image"],select[name="block_media_url[]"],input[name="featured_image"],input[name="cover_image"],input[name="photo"],input[name="hero_image"],input[name="image_url"],input[name="og_image"]',root).filter(f=>!['file','hidden'].includes(f.type)).forEach(single);
     all('textarea[data-gallery]',root).forEach(gallery);
@@ -213,14 +246,14 @@
   const blocks=one('.page-blocks');
   if(blocks && one('.page-block-editor',blocks)){
     const specimen=one('.page-block-editor',blocks).cloneNode(true);
-    all('.rkv-choice,.rkv-gallery',specimen).forEach(n=>n.remove());
+    all('.rkv-choice,.rkv-gallery,.rkv-pairs',specimen).forEach(n=>n.remove());
     all('[data-enhanced]',specimen).forEach(n=>{delete n.dataset.enhanced;n.hidden=false;});
     const types={hero:['title','text','media_url','button_label','button_url'],text:['title','text'],image_text:['title','text','media_url','button_label','button_url'],cards:['title','text','items'],faq:['title','items'],gallery:['title','text','gallery'],cta:['title','text','cta_variant','button_label','button_url'],map:['title','text','map_address','map_embed_url'],form:['title','text','form_type','button_label'],html:['html']};
     const arrange=()=>{
       all('.page-block-editor',blocks).forEach((section,i)=>{
         const select=one('[name="block_type[]"]',section);
-        one('summary b',section).textContent=(i+1)+'. '+select.selectedOptions[0].textContent;
-        one('summary span',section).textContent=one('[name="block_title[]"]',section).value;
+        one('summary b',section).textContent=one('[name="block_title[]"]',section).value||select.selectedOptions[0].textContent;
+        one('summary span',section).textContent=select.value?select.selectedOptions[0].textContent:'Pusta część, nie pokaże się na stronie';
         const schema=one('[name^="block_schema_enabled"]',section);
         if(schema) schema.name='block_schema_enabled['+i+']';
       });
@@ -236,23 +269,26 @@
         if(up) sibling.before(section); else sibling.after(section);
         arrange();changed(select);
       }
-      actions.append(button('↑ W górę',()=>move(true)),button('↓ W dół',()=>move(false)),button('Usuń sekcję',()=>{
-        if(select.value && !confirm('Usunąć sekcję z tej strony?')) return;
+      actions.append(button('Przesuń w górę',()=>move(true)),button('Przesuń w dół',()=>move(false)),button('Usuń tę część',()=>{
+        if(select.value && !confirm('Usunąć tę część strony?')) return;
         section.remove();arrange();changed(blocks);
       }));
-      one('summary',section).after(actions);
+      section.append(actions);
       const {visual,area}=richEditor(plain,rich);
       const update=()=>{
         const keys=types[select.value]||[];
         for(const label of all('label.field',section)) {
           const name=one('[name]',label)?.name||'';
           const key=name.replace('block_','').split('[')[0];
-          label.hidden=key!=='type' && !keys.includes(key) && !(key==='schema_enabled' && document.body.dataset.editorMode==='agency' && !!select.value);
+          label.hidden=key==='type' ? document.body.dataset.editorMode==='client' && !!select.value : !keys.includes(key) && !(key==='schema_enabled' && document.body.dataset.editorMode==='agency' && !!select.value);
         }
         const advanced=one('[data-section-advanced]',section);
         if(advanced)advanced.hidden=!select.value;
         plain.hidden=select.value==='text';visual.hidden=!plain.hidden;
         if(!plain.hidden){rich.value='';area.textContent=plain.value;}
+        const items=field('items'),caption=items.closest('label').firstChild;
+        if(select.value==='faq'){caption.textContent='Pytania i odpowiedzi';pairs(items,['Pytanie','Odpowiedź'],'Dodaj pytanie');}
+        if(select.value==='cards'){caption.textContent='Kafelki';pairs(items,['Tytuł','Opis','Adres odnośnika, np. /kontakt'],'Dodaj kafelek');}
         arrange();
       };
       field('title').addEventListener('input',arrange);
@@ -270,11 +306,11 @@
       }
       section.open=true;
       blocks.append(section);enhance(section);setup(section);changed(section);
-      section.scrollIntoView({block:'nearest'});
-      one('select',section).focus();
+      section.scrollIntoView({block:'center'});
+      one('[name="block_title[]"]',section).focus({preventScroll:true});
     };
-    const add=button('+ Dodaj sekcję',()=>{
-      const d=dialog('Wybierz rodzaj sekcji'), grid=el('div','','rkv-templates');
+    const add=button('Dodaj nową część strony',()=>{
+      const d=dialog('Co chcesz dodać?'), grid=el('div','','rkv-templates');
       for(const o of all('[name="block_type[]"] option',specimen)){
         if(!o.value || (o.value==='html' && document.body.dataset.editorMode!=='agency')) continue;
         const tile=button(o.textContent,()=>{d.close();addBlock(o.value);});
@@ -439,6 +475,18 @@
     });
     draw();
   }
+  // Wynik wyszukiwania z ekranu Start otwiera od razu właściwe pole.
+  const wanted=(new URLSearchParams(location.search).get('find')||'').replace(/\s+/g,' ').trim().toLowerCase();
+  if(wanted){
+    const flat=text=>text.replace(/\s+/g,' ').toLowerCase();
+    const field=all('.content form :is(input:not([type=hidden]),textarea,.rkv-editable)').find(f=>f.name!=='block_rich[]' && flat(f.isContentEditable?f.innerText||f.textContent:f.value||'').includes(wanted));
+    if(field){
+      for(let box=field.closest('details');box;box=box.parentElement.closest('details')) box.open=true;
+      const box=field.closest('label')||field.parentElement;
+      const visible=field.hidden?all('.rkv-editable,.rkv-pairs input,.rkv-pairs textarea',box).find(f=>flat(f.value??f.innerText).includes(wanted))||one('button',box)||field:field;
+      visible.scrollIntoView({block:'center'});visible.focus({preventScroll:true});
+    }
+  }
   const dirty=new Set();
   for(const form of all('form[data-content-form],form.page-editor,form.lead-status-form,form[data-details],form.rkv-form')){
     const name=one('[name="title"],[name="name"]',form), slug=one('[name="slug"]',form), summary=one('[name="excerpt"],[name="summary"]',form);
@@ -471,21 +519,21 @@
     for(const row of all('table.page-table tbody tr')) row.hidden=!row.textContent.toLocaleLowerCase('pl').includes(filter.value.trim().toLocaleLowerCase('pl'));
   });
   function guide(){
-    const d=dialog('Pierwsze kroki w panelu');
-    for(const [path,heading,tip] of [[document.body.dataset.editorIndex||'','Znajdź stronę w mapie','Otwórz mapę całej witryny. Przy każdym adresie znajdziesz link do właściwego edytora.'],['/admin/pages','Znajdź podstronę','Wyszukaj jej tytuł lub adres i kliknij Edytuj.'],['/admin/media','Dodaj zdjęcia','Przeciągnij je do biblioteki lub użyj przycisku Wybierz zdjęcie w formularzu.'],['/admin/business/cases','Pokaż nową realizację','Dodaj tytuł, okładkę i opis. Zapisz szkic lub wybierz publikację.'],['/admin/leads','Odpowiedz klientom','Otwórz zapytanie, dodaj notatkę i ustaw status.']]){
+    const d=dialog('Jak poprawić coś na stronie');
+    for(const [path,heading,tip] of [['/admin','Tekst, który widzisz na stronie','Skopiuj kilka słów, wklej je w wyszukiwarkę na ekranie Start i kliknij wynik.'],[document.body.dataset.editorIndex||'','Dowolna strona witryny','Mapa pokazuje wszystkie adresy i prowadzi do właściwego formularza.'],['/admin/pages','Podstrona, np. „Kontakt”','Kliknij ją na liście. Potem kliknij część strony, którą chcesz zmienić, i zapisz.'],['/admin/catalog/products','Produkt','Znajdź go po nazwie, kliknij i popraw opis lub zdjęcia.'],['/admin/media','Zdjęcia','Przeciągnij pliki na ekran biblioteki. Potem wybierzesz je przy edycji strony.'],['/admin/leads','Wiadomości od klientów','Otwórz listę, oddzwoń lub odpisz, a potem zmień status.']]){
       if(!path||!all('nav a').some(link=>link.getAttribute('href')===path)) continue;
       const link=el('a',heading); link.href=path;
       d.append(link,el('p',tip));
     }
-    d.append(el('p','Po zalogowaniu możesz też otworzyć witrynę i skorzystać ze skrótu do edycji strony.'));
+    d.append(el('p','Możesz też otworzyć swoją stronę i kliknąć „Edytuj tę stronę” w lewym dolnym rogu. Poprzednią wersję podstrony przywrócisz na dole jej formularza.'));
     d.showModal();
   }
   one('[data-guide]')?.addEventListener('click',guide);
   try{
     if(location.pathname==='/admin' && !localStorage.getItem('rkv-guide-090') && one('.quick-panel')){
       const hint=el('section','','panel rkv-onboarding');
-      hint.append(el('b','Pierwszy raz w panelu?'), button('Zobacz, jak zacząć',guide),button('Pomiń',()=>hint.remove()));
-      one('.quick-panel').before(hint);localStorage.setItem('rkv-guide-090','1');
+      hint.append(el('b','Pierwszy raz w panelu?'), button('Zobacz, jak to działa',guide),button('Pomiń',()=>hint.remove()));
+      one('.quick-panel').after(hint);localStorage.setItem('rkv-guide-090','1');
     }
   } catch {}
   if(document.body.dataset.editorMode==='client'){
@@ -504,18 +552,5 @@
       const hint=el('small',copy,'rkv-hint');hint.id='rkv-hint-'+name;
       field.append(hint);control.setAttribute('aria-describedby',hint.id);
     }
-  }
-  const nav=one('.sidebar > nav');
-  if(nav && !one('[aria-controls="cms-navigation"],.admin-menu-toggle,.sidebar-toggle')){
-    const toggle=button('Menu',()=>{
-      const open=nav.classList.toggle('rkv-expanded');
-      toggle.setAttribute('aria-expanded',String(open));
-      toggle.textContent=open?'Zamknij':'Menu';
-    },'rkv-nav-toggle');
-    toggle.setAttribute('aria-expanded','false');
-    nav.id=nav.id||'cms-navigation';
-    toggle.setAttribute('aria-controls',nav.id);
-    nav.before(toggle);
-    nav.classList.add('rkv-collapsible');
   }
 })();

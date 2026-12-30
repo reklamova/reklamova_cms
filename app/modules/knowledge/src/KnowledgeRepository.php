@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Reklamova\Cms\Modules\Knowledge;
 
 use PDO;
+use Reklamova\Cms\Support\Slug;
 
 final class KnowledgeRepository
 {
@@ -137,6 +138,9 @@ final class KnowledgeRepository
     {
         if (isset($payload['slug']) && $payload['slug'] === '') {
             $payload['slug'] = $this->slugify((string) ($payload['title'] ?? $payload['name'] ?? 'item'));
+        }
+        if (!empty($payload['slug'])) {
+            $payload['slug'] = Slug::free($this->pdo, $this->table($type), $payload['slug'], $id);
         }
 
         if ($id) {

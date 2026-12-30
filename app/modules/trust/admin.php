@@ -59,7 +59,7 @@ return static function (array $container, PDO $pdo, array $module): array {
         $placementNotice = $hasPlacement
             ? '<section class="panel notice"><h2>Gdzie to się wyświetla?</h2><p>' . $h($placementWhere ?: 'Motyw deklaruje miejsce dla tego modułu.') . '</p></section>'
             : '<section class="panel error-panel"><h2>Brak miejsca w motywie</h2><p>Ten moduł jest aktywny technicznie, ale motyw nie deklaruje miejsca wyświetlania. Klient nie widzi go w menu, dopóki Reklamova nie doda placementu.</p></section>';
-        $form = '<section class="panel"><h2>' . ($edit ? 'Edytuj element wiarygodności' : 'Nowy element wiarygodności') . '</h2><p>Dodaj tylko te elementy, które faktycznie mają swoje miejsce w motywie strony.</p><form method="post" class="privacy-settings-grid">' . Csrf::field()
+        $form = '<section class="panel"><form method="post" class="privacy-settings-grid" data-content-form>' . Csrf::field()
             . ($edit ? '<input type="hidden" name="id" value="' . (int) $edit['id'] . '">' : '')
             . '<label class="field">Typ<select name="type">' . $typeOptions . '</select></label>'
             . $descriptions
@@ -67,21 +67,22 @@ return static function (array $container, PDO $pdo, array $module): array {
             . '<label class="field">Podtytuł / podpis<input name="subtitle" value="' . $h($edit['subtitle'] ?? '') . '"></label>'
             . '<label class="field">Wartość / liczba / ocena<input name="value" value="' . $h($edit['value'] ?? '') . '"></label>'
             . '<label class="field field--wide">Opis / treść opinii<textarea name="description">' . $h($edit['description'] ?? '') . '</textarea></label>'
-            . '<label class="field field--half">Obraz albo logo<input name="image" value="' . $h($edit['image'] ?? '') . '"></label>'
+            . '<label class="field field--half">Zdjęcie albo logo<input name="image" data-image value="' . $h($edit['image'] ?? '') . '"></label>'
             . '<label class="field field--half">Plik PDF / download<input name="file_url" value="' . $h($edit['file_url'] ?? '') . '"></label>'
             . '<label class="field field--half">Link zewnętrzny<input name="external_url" value="' . $h($edit['external_url'] ?? '') . '"></label>'
             . '<label class="field">Kolejność<input type="number" name="sort_order" value="' . $h($edit['sort_order'] ?? 100) . '"></label>'
             . '<label class="field">Status<select name="status"><option value="draft">Szkic</option><option value="published"' . (($edit['status'] ?? '') === 'published' ? ' selected' : '') . '>Opublikowany</option></select></label>'
             . '<label class="field field--switch"><input type="checkbox" name="is_featured" value="1"' . (!empty($edit['is_featured']) ? ' checked' : '') . '> Wyróżniony</label>'
-            . '<div class="field field--wide"><button>Zapisz</button></div></form></section>';
+            . '<div class="field field--wide"><button>Zapisz zmiany</button></div></form></section>';
 
         $rows = '';
         foreach ($repo->all(false) as $item) {
             $rows .= '<tr><td>' . $h($types[$item['type']] ?? $item['type']) . '</td><td><b>' . $h($item['title']) . '</b><br><small>' . $h($item['subtitle']) . '</small></td><td>' . $h($item['value']) . '</td><td>' . $h($item['status']) . '</td><td><div class="actions"><a class="button secondary" href="/admin/trust?id=' . (int) $item['id'] . '">Edytuj</a><form method="post" onsubmit="return confirm(\'Usunąć element?\')">' . Csrf::field() . '<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="' . (int) $item['id'] . '"><button class="secondary">Usuń</button></form></div></td></tr>';
         }
-        $list = '<section class="panel"><h2>Lista elementów</h2><table><thead><tr><th>Typ</th><th>Nazwa</th><th>Wartość</th><th>Status</th><th></th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Nie dodano jeszcze elementów wiarygodności. Dodaj opinię, certyfikat, logotyp lub liczbę, jeśli te elementy mają być widoczne na stronie.</td></tr>') . '</tbody></table></section>';
+        $list = '<section class="panel"><table><thead><tr><th>Typ</th><th>Nazwa</th><th>Wartość</th><th>Status</th><th></th></tr></thead><tbody>' . ($rows ?: '<tr><td colspan="5">Nie dodano jeszcze elementów wiarygodności. Dodaj opinię, certyfikat, logotyp lub liczbę, jeśli te elementy mają być widoczne na stronie.</td></tr>') . '</tbody></table></section>';
 
-        $view->render('Opinie i wiarygodność', $placementNotice . $form . $list, $user);
+        $editing = $edit || isset($_GET['new']);
+        $view->render($editing ? ($edit ? 'Edytuj element' : 'Nowy element') : 'Opinie i wiarygodność', $editing ? $form : $placementNotice . '<section class="system-hero"><div><p>Opinie klientów, certyfikaty, liczby i logotypy pokazywane na stronie.</p></div><a class="button" href="/admin/trust?new=1">Dodaj element</a></section>' . $list, $user);
     };
 
     return [
