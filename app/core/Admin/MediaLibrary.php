@@ -132,13 +132,13 @@ final class MediaLibrary
         }
         $html=$notice.$nav.'</nav>';
         $html.=$archive ? '<p class="rkv-hint">Otwórz plik i wybierz „Przywróć do biblioteki”. Archiwizacja nie usuwa zdjęć ze strony.</p>' : '<section class="panel"><form data-uploads data-max-bytes="'.$maxBytes.'" method="post" enctype="multipart/form-data">'.Csrf::field()
-            .'<label class="rkv-drop">Przeciągnij zdjęcia i dokumenty lub wybierz z dysku<input name="upload[]" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.pdf" multiple required></label>'
+            .'<label class="rkv-drop">Przeciągnij tutaj zdjęcia lub wybierz je z komputera<input name="upload[]" type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.avif,.pdf" multiple required></label>'
             .'<small>JPG, PNG, WebP, GIF, AVIF lub PDF. '.self::h($limitLabel).'</small> <button>Wgraj pliki</button><output aria-live="polite"></output></form></section>';
-        $html.='<section class="panel"><form method="get" class="rkv-toolbar"><label>Szukaj<input type="search" name="q" value="'.self::h($search).'" placeholder="Nazwa lub opis"></label><label>Rodzaj<select name="type">';
+        $html.='<section class="panel"><form method="get" class="rkv-toolbar filters"><label>Szukaj<input type="search" name="q" value="'.self::h($search).'" placeholder="Nazwa lub opis"></label><label>Rodzaj<select name="type">';
         foreach ([''=>'Wszystkie','images'=>'Zdjęcia','files'=>'Dokumenty','archive'=>'Archiwum'] as $key=>$label) {
             $html.='<option value="'.$key.'"'.($key===$type ? ' selected':'').'>'.$label.'</option>';
         }
-        $html.='</select></label><button>Szukaj</button></form><p>Liczba plików <strong>'.$total.'</strong></p><div class="rkv-cards">';
+        $html.='</select></label><button class="secondary">Szukaj</button></form>'.($total ? '' : '<p class="rkv-hint">Nie ma tu jeszcze plików.</p>').'<div class="rkv-cards">';
         foreach ($items as $item) {
             $html.='<a class="rkv-file" href="/admin/media?file='.(int)$item['id'].'">'.self::preview($item).'<b>'.self::h($item['filename']).'</b><small>'.number_format($item['size']/1024,0,',',' ').' KB</small></a>';
         }
@@ -146,7 +146,7 @@ final class MediaLibrary
         foreach ([$page-1=>'Poprzednia', $page+1=>'Następna'] as $target=>$label) {
             if ($target>0 && $target<=$pages) { $html.='<a class="button secondary" href="?'.self::h(http_build_query(['q'=>$search,'type'=>$type,'page'=>$target])).'">'.$label.'</a>'; }
         }
-        $this->view->render('Biblioteka zdjęć i plików',$html.'<span>Strona '.$page.' z '.$pages.'</span></div></section>',$user);
+        $this->view->render('Biblioteka zdjęć i plików',$html.($pages>1 ? '<span>Strona '.$page.' z '.$pages.'</span>' : '').'</div></section>',$user);
     }
 
     private static function preview(array $item): string

@@ -7,7 +7,7 @@ Panel klienta jest projektowany jak codzienny kokpit właściciela firmy, a nie 
 Tryb prosty jest domyślny dla `client_admin`, `editor`, `marketing` i zwykłych kont obsługi strony.
 
 Pokazuje:
-- Start,
+- Start z wyszukiwarką tekstu ze strony,
 - Stronę główną,
 - Podstrony,
 - Poradnik, jeśli moduł jest aktywny,

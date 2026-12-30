@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Reklamova\Cms\Modules\Landing;
 
 use PDO;
+use Reklamova\Cms\Support\Slug;
 
 final class LandingRepository
 {
@@ -64,6 +65,7 @@ final class LandingRepository
         if ($payload['slug'] === '') {
             $payload['slug'] = $this->slugify($payload['name'] ?: $payload['hero_title']);
         }
+        $payload['slug'] = Slug::free($this->pdo, 'landing_pages', $payload['slug'], $id);
 
         if ($id) {
             $sets = implode(', ', array_map(static fn (string $field): string => "{$field} = ?", array_keys($payload)));

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Reklamova\Cms\Pages;
 
 use PDO;
+use Reklamova\Cms\Support\Slug;
 
 final class PageRepository
 {
@@ -129,6 +130,9 @@ final class PageRepository
     public function save(array $data, ?int $id, ?int $userId = null): int
     {
         $payload = $this->draft($data,$id ? $this->find($id) : null);
+        if ($id === null || trim((string) ($data['slug'] ?? '')) === '') {
+            $payload['slug'] = Slug::free($this->pdo, 'cms_pages', $payload['slug'], $id);
+        }
         $columns = array_keys($payload);
 
         if ($id !== null) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Reklamova\Cms\Modules\Catalog;
 
 use PDO;
+use Reklamova\Cms\Support\Slug;
 
 final class CatalogRepository
 {
@@ -127,6 +128,7 @@ final class CatalogRepository
 
         $parentId = $this->nullableInt($data['parent_id'] ?? null);
         $slug = trim((string) ($data['slug'] ?? '')) ?: $this->slugify($name);
+        $slug = Slug::free($this->pdo, 'catalog_categories', $slug, $id, 'full_path', fn (string $free): string => $this->categoryFullPath($free, $parentId));
         $fullPath = $this->categoryFullPath($slug, $parentId);
         $payload = [
             'parent_id' => $parentId,
@@ -163,6 +165,7 @@ final class CatalogRepository
 
         $categoryId = $this->nullableInt($data['category_id'] ?? null);
         $slug = trim((string) ($data['slug'] ?? '')) ?: $this->slugify($name);
+        $slug = Slug::free($this->pdo, 'catalog_products', $slug, $id, 'full_path', fn (string $free): string => $this->productFullPath($free, $categoryId));
         $payload = [
             'category_id' => $categoryId,
             'name' => $name,

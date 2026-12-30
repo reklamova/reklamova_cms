@@ -14,7 +14,7 @@ return static function (array $container, PDO $pdo, array $module): array {
     $h = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 
     $statusLabel = static fn (string $status): string => match ($status) {
-        'published' => 'Opublikowany',
+        'published' => 'Widoczny',
         'archived' => 'Archiwum',
         default => 'Szkic',
     };
@@ -38,7 +38,7 @@ return static function (array $container, PDO $pdo, array $module): array {
     };
 
     $statusOptions = static function (string $selected) use ($h): string {
-        $items = ['draft' => 'Szkic', 'published' => 'Opublikowany', 'archived' => 'Archiwum'];
+        $items = ['published' => 'Widoczna na stronie', 'draft' => 'Szkic, niewidoczna', 'archived' => 'Archiwum, niewidoczna'];
         $html = '';
         foreach ($items as $value => $label) {
             $html .= '<option value="' . $h($value) . '"' . ($value === $selected ? ' selected' : '') . '>' . $h($label) . '</option>';
@@ -106,10 +106,9 @@ return static function (array $container, PDO $pdo, array $module): array {
         $view->render('Katalog produktów', $content, $user);
     };
 
-    $categoryForm = static function (?array $edit = null) use ($repo, $tabs, $statusOptions, $mediaOptions, $h): string {
-        return $tabs('/admin/catalog/categories')
-            . '<section class="panel page-editor__panel"><div class="page-editor__head"><div><span class="eyebrow">Kategorie produktów</span><h2>' . ($edit ? 'Edytuj kategorię' : 'Dodaj kategorię') . '</h2><p>Kategoria buduje adresy URL i strukturę katalogu widoczną dla klienta.</p></div><div class="actions"><a class="button secondary" href="/admin/catalog/categories">Wróć do listy</a><button form="catalog-category-form">Zapisz kategorię</button></div></div>'
-            . '<form id="catalog-category-form" method="post" class="privacy-settings-grid">' . Csrf::field()
+    $categoryForm = static function (?array $edit = null) use ($repo, $statusOptions, $mediaOptions, $h): string {
+        return '<section class="panel">'
+            . '<form id="catalog-category-form" method="post" class="privacy-settings-grid" data-content-form>' . Csrf::field()
             . ($edit ? '<input type="hidden" name="id" value="' . (int) $edit['id'] . '">' : '')
             . '<label class="field field--half">Nazwa kategorii<input name="name" required value="' . $h($edit['name'] ?? '') . '"></label>'
             . '<label class="field field--half">Adres URL<input name="slug" value="' . $h($edit['slug'] ?? '') . '" placeholder="np. mikrometry-analogowe"></label>'
@@ -117,15 +116,15 @@ return static function (array $container, PDO $pdo, array $module): array {
             . '<label class="field">Status<select name="status">' . $statusOptions((string) ($edit['status'] ?? 'draft')) . '</select></label>'
             . '<label class="field">Kolejność<input type="number" name="sort_order" value="' . $h($edit['sort_order'] ?? 100) . '"></label>'
             . '<label class="field">Ikona<input name="icon" value="' . $h($edit['icon'] ?? '') . '"></label>'
-            . '<label class="field field--half">Obraz z Media<select name="featured_image">' . $mediaOptions((string) ($edit['featured_image'] ?? '')) . '</select></label>'
+            . '<label class="field field--half">Zdjęcie kategorii<select name="featured_image">' . $mediaOptions((string) ($edit['featured_image'] ?? '')) . '</select></label>'
             . '<label class="field field--wide">Krótki opis<textarea name="summary">' . $h($edit['summary'] ?? '') . '</textarea></label>'
             . '<label class="field field--wide">Opis kategorii<textarea name="description">' . $h($edit['description'] ?? '') . '</textarea></label>'
-            . '<details class="field field--wide seo-accordion"><summary><span class="eyebrow">Ustawienia SEO</span><b>Opis dla Google i udostępnień</b></summary><div class="privacy-settings-grid">'
+            . '<details class="field field--wide seo-accordion"><summary><b>Wygląd w Google i na Facebooku</b><span>Możesz zostawić puste</span></summary><div class="privacy-settings-grid">'
             . '<label class="field field--half">Tytuł w Google<input name="meta_title" value="' . $h($edit['meta_title'] ?? '') . '"></label>'
-            . '<label class="field field--half">Obraz Open Graph<select name="og_image">' . $mediaOptions((string) (($edit['og_image'] ?? '') ?: ($edit['featured_image'] ?? ''))) . '</select></label>'
+            . '<label class="field field--half">Zdjęcie przy udostępnianiu<select name="og_image">' . $mediaOptions((string) (($edit['og_image'] ?? '') ?: ($edit['featured_image'] ?? ''))) . '</select></label>'
             . '<label class="field field--wide">Opis w Google<textarea name="meta_description">' . $h($edit['meta_description'] ?? '') . '</textarea></label>'
             . '</div></details>'
-            . '</form></section>';
+            . '<div class="field field--wide sticky-save"><button>Zapisz zmiany</button></div></form></section>';
     };
 
     $categories = static function (AdminView $view, array $user) use ($repo, $tabs, $categoryForm, $statusPill, $h, $pager): void {
@@ -169,14 +168,14 @@ return static function (array $container, PDO $pdo, array $module): array {
         }
 
         $notice = isset($_GET['deleted']) ? '<div class="notice">Kategoria została usunięta.</div>' : '';
-        $content = $tabs('/admin/catalog/categories') . $notice
-            . '<section class="panel system-hero"><div><span class="eyebrow">Kategorie produktów</span><h2>Drzewo oferty</h2><p>Najpierw porządek w strukturze, potem edycja konkretnej kategorii. Dzięki temu długa lista nie walczy z formularzem.</p></div><a class="button" href="/admin/catalog/categories?new=1">Dodaj kategorię</a></section>'
-            . '<section class="panel list-toolbar"><form method="get" class="filters"><label>Szukaj<input name="q" value="' . $h($q) . '" placeholder="nazwa lub URL"></label><label>Status<select name="status"><option value="">Wszystkie</option><option value="published"' . ($status === 'published' ? ' selected' : '') . '>Opublikowane</option><option value="draft"' . ($status === 'draft' ? ' selected' : '') . '>Szkice</option></select></label><button>Filtruj</button><a class="button secondary" href="/admin/catalog/categories">Wyczyść</a></form></section>'
-            . '<section class="panel"><table><thead><tr><th>Kategoria</th><th>Status</th><th>Kolejność</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="4">Brak kategorii dla wybranych filtrów.</td></tr>') . '</tbody></table>' . $pager('/admin/catalog/categories', $page, $pages, ['q' => $q, 'status' => $status]) . '</section>';
+        $content = $notice
+            . '<section class="panel system-hero"><div><p>Grupy, w których klienci przeglądają produkty na stronie.</p></div><a class="button" href="/admin/catalog/categories?new=1">Dodaj kategorię</a></section>'
+            . '<section class="panel list-toolbar"><form method="get" class="filters"><label>Szukaj<input name="q" value="' . $h($q) . '" placeholder="Nazwa kategorii"></label><label>Widoczność<select name="status"><option value="">Wszystkie</option><option value="published"' . ($status === 'published' ? ' selected' : '') . '>Widoczne na stronie</option><option value="draft"' . ($status === 'draft' ? ' selected' : '') . '>Szkice</option></select></label><button class="secondary">Szukaj</button>' . ($q . $status !== '' ? '<a class="button secondary" href="/admin/catalog/categories">Wyczyść</a>' : '') . '</form></section>'
+            . '<section class="panel"><table><thead><tr><th>Kategoria</th><th>Widoczność</th><th>Kolejność</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="4">Brak kategorii dla wybranych filtrów.</td></tr>') . '</tbody></table>' . $pager('/admin/catalog/categories', $page, $pages, ['q' => $q, 'status' => $status]) . '</section>';
         $view->render('Kategorie produktów', $content, $user);
     };
 
-    $productForm = static function (?array $edit = null) use ($repo, $tabs, $statusOptions, $mediaOptions, $h): string {
+    $productForm = static function (?array $edit = null) use ($repo, $statusOptions, $mediaOptions, $h): string {
         $specs = '';
         foreach (json_decode((string) ($edit['specs_json'] ?? '[]'), true) ?: [] as $spec) {
             if (is_array($spec)) {
@@ -186,36 +185,36 @@ return static function (array $container, PDO $pdo, array $module): array {
         $gallery = implode("\n", json_decode((string) ($edit['gallery_json'] ?? '[]'), true) ?: []);
         $documents = implode("\n", json_decode((string) ($edit['documents_json'] ?? '[]'), true) ?: []);
 
-        return $tabs('/admin/catalog/products')
-            . '<section class="panel page-editor__panel"><div class="page-editor__head"><div><span class="eyebrow">Produkty</span><h2>' . ($edit ? 'Edytuj produkt' : 'Dodaj produkt') . '</h2><p>Produkt ma własną kartę, URL, zdjęcia, parametry i opis SEO. Nie pokazujemy pól sklepowych, jeśli katalog nie jest sklepem.</p></div><div class="actions"><a class="button secondary" href="/admin/catalog/products">Wróć do listy</a><button form="catalog-product-form">Zapisz produkt</button></div></div>'
-            . '<form id="catalog-product-form" method="post" class="catalog-product-form">' . Csrf::field()
+        return '<form id="catalog-product-form" method="post" class="catalog-product-form" data-content-form>' . Csrf::field()
             . ($edit ? '<input type="hidden" name="id" value="' . (int) $edit['id'] . '">' : '')
-            . '<details class="editor-section" open><summary><b>Podstawowe</b><span>Nazwa, URL, status i organizacja</span></summary><div class="privacy-settings-grid">'
-            . '<label class="field field--half">Nazwa produktu<input name="name" required value="' . $h($edit['name'] ?? '') . '"></label>'
-            . '<label class="field field--half">Adres URL<input name="slug" value="' . $h($edit['slug'] ?? '') . '" placeholder="np. mikrometr-helios-preisser-0800-501"></label>'
-            . '<label class="field field--half">Kategoria<select name="category_id">' . $repo->categoryTreeOptions(isset($edit['category_id']) ? (int) $edit['category_id'] : null) . '</select></label>'
-            . '<label class="field">Status<select name="status">' . $statusOptions((string) ($edit['status'] ?? 'draft')) . '</select></label>'
-            . '<label class="field">Kolejność<input type="number" name="sort_order" value="' . $h($edit['sort_order'] ?? 100) . '"></label>'
-            . '<label class="field field--switch"><input type="checkbox" name="is_featured" value="1"' . (!empty($edit['is_featured']) ? ' checked' : '') . '> Wyróżniony</label>'
-            . '<label class="field">SKU / symbol<input name="sku" value="' . $h($edit['sku'] ?? '') . '"></label>'
+            . '<div class="editor-columns"><div>'
+            . '<label class="field editor-title">Nazwa produktu<input name="name" required value="' . $h($edit['name'] ?? '') . '"></label>'
+            . '<label class="field">Krótki opis<textarea name="summary">' . $h($edit['summary'] ?? '') . '</textarea></label>'
+            . '<label class="field">Pełny opis<textarea name="description">' . $h($edit['description'] ?? '') . '</textarea></label>'
+            . '<label class="field">Zdjęcie główne<select name="featured_image">' . $mediaOptions((string) ($edit['featured_image'] ?? '')) . '</select></label>'
+            . '<label class="field">Więcej zdjęć<textarea name="gallery" data-gallery placeholder="Jeden adres zdjęcia w linii">' . $h($gallery) . '</textarea></label>'
+            . '</div><aside class="editor-side">'
+            . '<label class="field">Widoczność<select name="status">' . $statusOptions((string) ($edit['status'] ?? 'draft')) . '</select></label>'
+            . '<label class="field">Kategoria<select name="category_id">' . $repo->categoryTreeOptions(isset($edit['category_id']) ? (int) $edit['category_id'] : null) . '</select></label>'
+            . '<label class="field field--switch"><input type="checkbox" name="is_featured" value="1"' . (!empty($edit['is_featured']) ? ' checked' : '') . '> Wyróżnij produkt</label>'
+            . (($edit['status'] ?? '') === 'published' ? '<a target="_blank" rel="noopener" class="button secondary" href="/nasza-oferta/' . $h($edit['full_path']) . '">Zobacz na stronie</a>' : '')
+            . '</aside></div>'
+            . '<details class="editor-section"><summary><b>Parametry i dokumenty</b><span>Wymiary, materiał, instrukcje PDF</span></summary><label class="field field--wide">Parametry<textarea name="specs" data-pairs="Parametr, np. Szerokość|Wartość, np. 120 cm" placeholder="Jedna linia: parametr | wartość">' . $h(trim($specs)) . '</textarea></label>'
+            . '<label class="field field--wide">Dokumenty PDF, jeden adres w linii<textarea name="documents">' . $h($documents) . '</textarea></label></details>'
+            . '<details class="editor-section"><summary><b>Symbol, marka i adres</b></summary><div class="privacy-settings-grid">'
+            . '<label class="field">Symbol (SKU)<input name="sku" value="' . $h($edit['sku'] ?? '') . '"></label>'
             . '<label class="field">Marka<input name="brand" value="' . $h($edit['brand'] ?? '') . '"></label>'
             . '<label class="field">Model<input name="model" value="' . $h($edit['model'] ?? '') . '"></label>'
+            . '<label class="field">Kolejność na liście<input type="number" name="sort_order" value="' . $h($edit['sort_order'] ?? 100) . '"></label>'
+            . '<label class="field field--wide">Adres strony produktu<input name="slug" value="' . $h($edit['slug'] ?? '') . '" placeholder="utworzy się z nazwy"></label>'
             . '</div></details>'
-            . '<details class="editor-section" open><summary><b>Opis i zdjęcia</b><span>Treści widoczne na karcie produktu</span></summary><div class="privacy-settings-grid">'
-            . '<label class="field field--half">Zdjęcie główne<select name="featured_image">' . $mediaOptions((string) ($edit['featured_image'] ?? '')) . '</select></label>'
-            . '<label class="field field--wide">Krótki opis<textarea name="summary">' . $h($edit['summary'] ?? '') . '</textarea></label>'
-            . '<label class="field field--wide">Opis produktu<textarea name="description">' . $h($edit['description'] ?? '') . '</textarea></label>'
-            . '<label class="field field--wide">Galeria, po jednym URL w linii<textarea name="gallery">' . $h($gallery) . '</textarea></label>'
-            . '<label class="field field--wide">Dokumenty / katalogi PDF, po jednym URL w linii<textarea name="documents">' . $h($documents) . '</textarea></label>'
-            . '</div></details>'
-            . '<details class="editor-section"><summary><b>Parametry</b><span>Specyfikacja techniczna produktu</span></summary><label class="field field--wide">Specyfikacja, jedna linia: parametr | wartość<textarea name="specs">' . $h(trim($specs)) . '</textarea></label></details>'
-            . '<details class="editor-section seo-accordion"><summary><b>Ustawienia SEO</b><span>Opcjonalne pola dla Google i social media</span></summary><div class="privacy-settings-grid">'
+            . '<details class="editor-section seo-accordion"><summary><b>Wygląd w Google i na Facebooku</b><span>Możesz zostawić puste</span></summary><div class="privacy-settings-grid">'
             . '<label class="field field--half">Tytuł w Google<input name="meta_title" value="' . $h($edit['meta_title'] ?? '') . '"></label>'
-            . '<label class="field field--half">Obraz Open Graph<select name="og_image">' . $mediaOptions((string) (($edit['og_image'] ?? '') ?: ($edit['featured_image'] ?? ''))) . '</select></label>'
+            . '<label class="field field--half">Zdjęcie przy udostępnianiu<select name="og_image">' . $mediaOptions((string) (($edit['og_image'] ?? '') ?: ($edit['featured_image'] ?? ''))) . '</select></label>'
             . '<label class="field field--wide">Opis w Google<textarea name="meta_description">' . $h($edit['meta_description'] ?? '') . '</textarea></label>'
-            . '<label class="field field--wide">Własny JSON schema produktu<textarea name="schema_json" class="code-area">' . $h($edit['schema_json'] ?? '') . '</textarea></label>'
             . '</div></details>'
-            . '</form></section>';
+            . '<details class="editor-section"><summary><b>Dla programisty</b><span>Dane strukturalne JSON</span></summary><label class="field field--wide">Własny JSON schema produktu<textarea name="schema_json" class="code-area">' . $h($edit['schema_json'] ?? '') . '</textarea></label></details>'
+            . '<div class="sticky-save"><button>Zapisz zmiany</button></div></form>';
     };
 
     $products = static function (AdminView $view, array $user) use ($repo, $tabs, $productForm, $statusPill, $h, $pager): void {
@@ -235,8 +234,8 @@ return static function (array $container, PDO $pdo, array $module): array {
 
         if (isset($_GET['id']) || isset($_GET['new'])) {
             $edit = isset($_GET['id']) ? $repo->findProduct((int) $_GET['id']) : null;
-            $notice = isset($_GET['saved']) ? '<div class="notice">Produkt został zapisany.</div>' : '';
-            $notice .= isset($_GET['duplicated']) ? '<div class="notice">Produkt został powielony jako szkic.</div>' : '';
+            $notice = isset($_GET['saved']) ? '<div class="notice">Zmiany zapisane.' . (($edit['status'] ?? '') === 'published' ? ' Są już widoczne na stronie.' : ' Produkt jest szkicem, więc nikt go jeszcze nie widzi.') . '</div>' : '';
+            $notice .= isset($_GET['duplicated']) ? '<div class="notice">To kopia produktu, zapisana jako szkic.</div>' : '';
             $view->render($edit ? 'Edytuj produkt' : 'Dodaj produkt', $notice . $productForm($edit), $user);
             return;
         }
@@ -265,16 +264,16 @@ return static function (array $container, PDO $pdo, array $module): array {
         $body = '';
         foreach ($slice as $product) {
             $productId = (int) $product['id'];
-            $duplicateForm = '<form method="post">' . Csrf::field() . '<input type="hidden" name="action" value="duplicate"><input type="hidden" name="id" value="' . $productId . '"><button class="secondary">Powiel</button></form>';
-            $body .= '<tr><td><b>' . $h($product['name']) . '</b><br><small>/nasza-oferta/' . $h($product['full_path']) . '</small></td><td>' . $h($product['category_name'] ?? '') . '</td><td>' . $h($product['sku'] ?? '') . '</td><td>' . $statusPill((string) $product['status']) . '</td><td><div class="actions"><a class="button secondary" href="/admin/catalog/products?id=' . $productId . '">Edytuj</a>' . $duplicateForm . '<form method="post" onsubmit="return confirm(\'Usunąć produkt?\')">' . Csrf::field() . '<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="' . $productId . '"><button class="secondary">Usuń</button></form></div></td></tr>';
+            $duplicateForm = '<form method="post">' . Csrf::field() . '<input type="hidden" name="action" value="duplicate"><input type="hidden" name="id" value="' . $productId . '"><button class="secondary">Duplikuj</button></form>';
+            $body .= '<tr><td><b>' . $h($product['name']) . '</b><br><small>/nasza-oferta/' . $h($product['full_path']) . '</small></td><td class="minor">' . $h($product['category_name'] ?? '') . '</td><td class="minor">' . $h($product['sku'] ?? '') . '</td><td>' . $statusPill((string) $product['status']) . '</td><td><div class="actions"><a class="button secondary" href="/admin/catalog/products?id=' . $productId . '">Edytuj</a>' . $duplicateForm . '<form method="post" onsubmit="return confirm(\'Usunąć produkt?\')">' . Csrf::field() . '<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="' . $productId . '"><button class="secondary">Usuń</button></form></div></td></tr>';
         }
 
         $notice = isset($_GET['deleted']) ? '<div class="notice">Produkt został usunięty.</div>' : '';
         $query = ['q' => $q, 'status' => $status, 'category_id' => $categoryId];
-        $content = $tabs('/admin/catalog/products') . $notice
-            . '<section class="panel system-hero"><div><span class="eyebrow">Produkty</span><h2>Lista produktów</h2><p>Wyszukuj, filtruj i edytuj pojedyncze karty produktów. Formularz edycji otwiera się dopiero po wyborze produktu.</p></div><a class="button" href="/admin/catalog/products?new=1">Dodaj produkt</a></section>'
-            . '<section class="panel list-toolbar"><form method="get" class="filters"><label>Szukaj<input name="q" value="' . $h($q) . '" placeholder="nazwa, SKU lub URL"></label><label>Kategoria<select name="category_id">' . $repo->categoryTreeOptions($categoryId !== '' ? (int) $categoryId : null) . '</select></label><label>Status<select name="status"><option value="">Wszystkie</option><option value="published"' . ($status === 'published' ? ' selected' : '') . '>Opublikowane</option><option value="draft"' . ($status === 'draft' ? ' selected' : '') . '>Szkice</option></select></label><button>Filtruj</button><a class="button secondary" href="/admin/catalog/products">Wyczyść</a></form></section>'
-            . '<section class="panel"><table><thead><tr><th>Produkt</th><th>Kategoria</th><th>SKU</th><th>Status</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="5">Brak produktów dla wybranych filtrów.</td></tr>') . '</tbody></table>' . $pager('/admin/catalog/products', $page, $pages, $query) . '</section>';
+        $content = $notice
+            . '<section class="panel system-hero"><div><p>Kliknij produkt, żeby zmienić jego nazwę, opis lub zdjęcia.</p></div><a class="button secondary" href="/admin/catalog/import">Dodaj wiele z pliku</a><a class="button" href="/admin/catalog/products?new=1">Dodaj produkt</a></section>'
+            . '<section class="panel list-toolbar"><form method="get" class="filters"><label>Szukaj<input name="q" value="' . $h($q) . '" placeholder="Nazwa lub symbol"></label><label>Kategoria<select name="category_id">' . str_replace('>Brak<', '>Wszystkie<', $repo->categoryTreeOptions($categoryId !== '' ? (int) $categoryId : null)) . '</select></label><label>Widoczność<select name="status"><option value="">Wszystkie</option><option value="published"' . ($status === 'published' ? ' selected' : '') . '>Widoczne na stronie</option><option value="draft"' . ($status === 'draft' ? ' selected' : '') . '>Szkice</option></select></label><button class="secondary">Szukaj</button>' . ($q . $status . $categoryId !== '' ? '<a class="button secondary" href="/admin/catalog/products">Wyczyść</a>' : '') . '</form></section>'
+            . '<section class="panel"><table><thead><tr><th>Produkt</th><th>Kategoria</th><th>Symbol</th><th>Widoczność</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="5">Brak produktów dla wybranych filtrów.</td></tr>') . '</tbody></table>' . $pager('/admin/catalog/products', $page, $pages, $query) . '</section>';
         $view->render('Produkty', $content, $user);
     };
 
