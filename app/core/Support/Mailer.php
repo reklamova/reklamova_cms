@@ -32,7 +32,27 @@ final class Mailer
             'X-Mailer: Reklamova CMS',
         ];
 
-        return @mail($to, $this->encodeHeader($subject), $message, implode("\r\n", $headers));
+        if (!function_exists('mail')) {
+            return false;
+        }
+        $sender = $this->envelopeSender($from);
+
+        return $sender !== ''
+            ? @mail($to, $this->encodeHeader($subject), $message, implode("\r\n", $headers), '-f' . $sender)
+            : @mail($to, $this->encodeHeader($subject), $message, implode("\r\n", $headers));
+    }
+
+    /** Nadawca koperty (SPF, zwroty) tylko dla skonfigurowanego adresu w domenie strony. */
+    private function envelopeSender(string $from): string
+    {
+        $host = strtolower((string) parse_url((string) ($this->app['url'] ?? ''), PHP_URL_HOST));
+        $host = preg_replace('/^www\./', '', $host);
+        $domain = strtolower(substr((string) strrchr($from, '@'), 1));
+
+        return PHP_OS_FAMILY !== 'Windows'
+            && $from === (string) ($this->mail['from'] ?? '')
+            && preg_match('/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$/D', $from) === 1
+            && $host !== '' && $domain === $host ? $from : '';
     }
 
     private function fromAddress(): string
