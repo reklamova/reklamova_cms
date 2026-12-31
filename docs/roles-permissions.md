@@ -6,6 +6,10 @@
 
 Pełny dostęp do core CMS, aktualizacji, modułów, motywów, backupów, logów i uprawnień.
 
+Instalator zakłada tylko konto klienta (`client_admin`). Konto agencji trzeba dodać osobno po instalacji:
+`php tools/provision-superadmin.php --email=ADRES < plik-z-hashem`. Skrypt przyjmuje hash, nie hasło;
+hash można odczytać z działającej instalacji przez `--print-hash`. Nie zapisuj go w repozytorium.
+
 `reklamova_admin`
 
 Administracja techniczna i treściowa po stronie Reklamova. Może konfigurować stronę klienta i wykonywać aktualizacje.
