@@ -55,6 +55,10 @@ p.rkv-hint { margin: 0 0 16px; font-size: 15px; }
 .rkv-block-buttons button { min-height: 38px; padding: 7px 12px; font-size: 14px; }
 .page-blocks + button { width: 100%; min-height: 56px; margin-top: 10px; border-style: dashed; border-radius: 12px; color: var(--accent-dark); }
 
+.rkv-docs { display: grid; gap: 8px; justify-items: start; }
+.rkv-doc { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.rkv-doc a { min-width: 0; overflow-wrap: anywhere; }
+.rkv-link { justify-self: start; margin-top: 8px; }
 .rkv-pairs { display: grid; gap: 8px; justify-items: start; }
 .rkv-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: start; gap: 8px; width: 100%; }
 .rkv-pair textarea { min-height: 46px; }

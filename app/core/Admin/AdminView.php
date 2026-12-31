@@ -351,8 +351,8 @@ final class AdminView
 
     private function adminAssetVersion(string $file = 'admin.css'): string
     {
-        $root = dirname(__DIR__, 3);
-        foreach ([$root . '/public_html/assets/core/' . $file, $root . '/public/assets/core/' . $file] as $path) {
+        foreach ($this->publicRoots() as $root) {
+            $path = $root . '/assets/core/' . $file;
             if (is_file($path)) {
                 return (string) filemtime($path);
             }
@@ -449,7 +449,7 @@ final class AdminView
     {
         $root = dirname(__DIR__, 3);
 
-        return array_values(array_filter([$root . '/public_html', $root . '/public'], 'is_dir'));
+        return array_values(array_unique(array_filter([rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/'), $root . '/public_html', $root . '/public'], static fn (string $dir): bool => $dir !== '' && is_dir($dir))));
     }
 
     private function isCentralCmsHost(): bool

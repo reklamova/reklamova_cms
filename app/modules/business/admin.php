@@ -163,7 +163,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             return $html.'</select></label>';
         }
         if ($field['type'] === 'textarea') {
-            return '<label class="field field--wide">' . $label . '<textarea name="' . $h($name) . '"' . $required . '>' . $h($value) . '</textarea></label>';
+            return '<label class="field field--wide">' . $label . '<textarea name="' . $h($name) . '"' . (in_array($name, ['description', 'challenge', 'solution', 'result', 'answer', 'bio', 'text'], true) ? ' data-links' : '') . $required . '>' . $h($value) . '</textarea></label>';
         }
         if ($field['type'] === 'status') {
             return '<label class="field">Status<select name="' . $h($name) . '"><option value="draft"' . ((string) $value === 'draft' ? ' selected' : '') . '>Szkic</option><option value="published"' . ((string) $value === 'published' ? ' selected' : '') . '>Opublikowane</option></select></label>';
@@ -289,7 +289,7 @@ return static function (array $container, PDO $pdo, array $module): array {
                 }
                 if ($name==='scope_slug') { continue; }
                 if (in_array($name,$formatted,true)) {
-                    $form.=str_replace('<textarea ','<textarea data-rich-field ',$fieldHtml($name,$field,$model));
+                    $form.=str_replace(['<textarea ',' data-links'],['<textarea data-rich-field ',''],$fieldHtml($name,$field,$model));
                     continue;
                 }
                 if (in_array($name,['slug','meta_title','meta_description','icon'],true)) {

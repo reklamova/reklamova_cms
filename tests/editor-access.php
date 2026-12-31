@@ -5,6 +5,7 @@ use Reklamova\Cms\Auth\PermissionManager;
 use Reklamova\Cms\Pages\PageRenderer;
 
 if (PHP_SAPI !== 'cli') { exit(1); }
+require dirname(__DIR__).'/app/core/Content/TextFormatter.php';
 require dirname(__DIR__).'/app/core/Pages/PageRenderer.php';
 require dirname(__DIR__).'/app/core/Auth/PermissionManager.php';
 

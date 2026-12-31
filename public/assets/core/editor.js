@@ -88,15 +88,17 @@
   one('[data-archive]')?.addEventListener('click',e=>{
     if(!confirm('Zmienić widoczność pliku w bibliotece? Opublikowane strony zachowają zdjęcie.')) e.preventDefault();
   });
-  function choose(onPick, many=false) {
-    const d=dialog(many?'Dodaj zdjęcia do galerii':'Wybierz zdjęcie');
+  const pdfOK=p=>/^\/(?!\/)[^\\?#]+\.pdf$/i.test(p);
+  function choose(onPick, many=false, docs=false) {
+    const ok=docs?pdfOK:pathOK;
+    const d=dialog(docs?'Dodaj dokumenty PDF':many?'Dodaj zdjęcia do galerii':'Wybierz zdjęcie');
     const find=el('input');
     find.type='search';
     find.placeholder='Szukaj po nazwie lub opisie';
-    find.setAttribute('aria-label','Szukaj zdjęcia');
-    const label=el('label','Przeciągnij zdjęcia lub wybierz z dysku','rkv-drop');
+    find.setAttribute('aria-label',docs?'Szukaj dokumentu':'Szukaj zdjęcia');
+    const label=el('label',docs?'Przeciągnij pliki PDF lub wybierz z dysku':'Przeciągnij zdjęcia lub wybierz z dysku','rkv-drop');
     const input=el('input');
-    input.type='file';input.multiple=many;input.accept='.png,.jpg,.jpeg,.webp,.gif,.avif';
+    input.type='file';input.multiple=many;input.accept=docs?'.pdf':'.png,.jpg,.jpeg,.webp,.gif,.avif';
     const limit=el('small');
     limit.dataset.mediaLimit='';
     label.append(input,limit);
@@ -105,14 +107,14 @@
     let page=1,request=0,timer;
     const picked=new Map();
     const use=(item)=>{
-      onPick(item.path,item.alt || '');
+      onPick(item.path,item.alt || '',item.filename || '');
       if(!many) d.close();
     };
     async function load() {
       const current=++request;
-      grid.replaceChildren(el('p','Ładowanie zdjęć…'));
+      grid.replaceChildren(el('p','Ładowanie…'));
       try{
-        const res=await fetch('/admin/media?format=json&type=images&page='+page+'&q='+encodeURIComponent(find.value));
+        const res=await fetch('/admin/media?format=json&type='+(docs?'files':'images')+'&page='+page+'&q='+encodeURIComponent(find.value));
         const data=await res.json();
         if (!res.ok || !data.items) throw Error();
         if (current!==request) return;
@@ -120,18 +122,18 @@
         limit.textContent=data.limitLabel||'';
         grid.replaceChildren();
         for(const item of data.items) {
-          if (!pathOK(item.path)) continue;
+          if (!ok(item.path)) continue;
           const card=button('',()=>{
             if(!many) { use(item); return; }
             if(picked.has(item.path)) picked.delete(item.path); else picked.set(item.path,item);
             card.setAttribute('aria-pressed',String(picked.has(item.path)));
             updateFooter();
           },'rkv-file');
-          card.append(thumb(item.path,item.alt||''),el('b',item.filename));
+          card.append(docs?el('span','PDF'):thumb(item.path,item.alt||''),el('b',item.filename));
           card.setAttribute('aria-pressed',String(picked.has(item.path)));
           grid.append(card);
         }
-        if(!grid.childElementCount) grid.append(el('p','Nie znaleziono zdjęć.'));
+        if(!grid.childElementCount) grid.append(el('p',docs?'Nie znaleziono dokumentów.':'Nie znaleziono zdjęć.'));
         function updateFooter(){
           foot.replaceChildren();
           if(page>1) foot.append(button('Wstecz',()=>{page--;load();}));
@@ -145,12 +147,13 @@
     drop(label,input,async files=>{
       if(input.disabled) return;
       input.disabled=true;
-      const ok=await sendFiles(many ? files : files.slice(0,1),msg,item=>{
+      const sent=await sendFiles(many ? files : files.slice(0,1),msg,item=>{
+        if(!ok(item.path)) return;
         if(many) picked.set(item.path,item); else use(item);
       });
       input.disabled=false;
       input.value='';
-      if(d.open) { if(ok) {page=1;find.value='';} await load(); }
+      if(d.open) { if(sent) {page=1;find.value='';} await load(); }
     });
     find.addEventListener('input',()=>{clearTimeout(timer); timer=setTimeout(()=>{page=1;load();},220);});
     d.append(find,label,msg,grid,foot); d.showModal();find.focus();load();
@@ -206,6 +209,53 @@
     }
     paint();
   }
+  function documents(field) {
+    if(field.dataset.enhanced) return;
+    field.dataset.enhanced='1';field.hidden=true;
+    const wrap=el('div','','rkv-docs');
+    field.after(wrap);
+    const paths=field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean), names=new Map();
+    const sync=()=>{field.value=paths.join('\n');changed(field);paint();};
+    const label=path=>{try{return decodeURIComponent(path.split('/').pop());}catch{return path;}};
+    function paint(){
+      wrap.replaceChildren();
+      paths.forEach((path,index)=>{
+        const row=el('div','','rkv-doc'), link=el('a',names.get(path)||label(path));
+        if(/^(?:https?:\/\/|\/(?!\/))/i.test(path)) {link.href=path;link.target='_blank';link.rel='noopener';}
+        const remove=button('Usuń',()=>{paths.splice(index,1);sync();});
+        remove.setAttribute('aria-label','Usuń dokument '+link.textContent);
+        row.append(link,remove);wrap.append(row);
+      });
+      wrap.append(button('Dodaj PDF',()=>choose((path,alt,name)=>{if(!paths.includes(path)){names.set(path,name);paths.push(path);sync();}},true,true)));
+    }
+    paint();
+  }
+  // Odnośnik w zwykłym polu tekstowym zapisuje się jako [tekst](adres).
+  function links(field) {
+    if(field.dataset.linked) return;
+    field.dataset.linked='1';
+    const open=button('Wstaw odnośnik',()=>{
+      const from=field.selectionStart, to=field.selectionEnd;
+      const d=dialog('Wstaw odnośnik'), form=el('form'), text=el('input'), url=el('input'), msg=el('p','','error');
+      form.noValidate=true;msg.hidden=true;msg.setAttribute('role','alert');
+      text.value=field.value.slice(from,to).replace(/[\[\]\r\n]+/g,' ').trim();url.placeholder='np. /kontakt albo https://…';
+      for(const [caption,input] of [['Tekst odnośnika',text],['Adres strony',url]]){const l=el('label',caption);l.append(input);form.append(l);}
+      const save=el('button','Wstaw');form.append(msg,save);
+      form.addEventListener('submit',e=>{
+        e.preventDefault();e.stopPropagation();
+        const caption=text.value.replace(/[\[\]\r\n]+/g,' ').trim();
+        let address=url.value.trim();
+        if(/^www\./i.test(address)) address='https://'+address;
+        address=address.replace(/\(/g,'%28').replace(/\)/g,'%29').replace(/\s/g,'%20');
+        if(!caption || !/^(?:https?:\/\/[^/]|\/(?!\/))/i.test(address)){
+          msg.textContent=caption?'Adres musi zaczynać się od https:// albo od /.':'Wpisz tekst odnośnika.';msg.hidden=false;return;
+        }
+        field.setRangeText('['+caption+']('+address+')',from,to,'end');changed(field);d.close();field.focus();
+      });
+      d.append(form);d.showModal();(text.value?url:text).focus();
+    });
+    open.classList.add('rkv-link');field.after(open);
+  }
   // Zapis „nazwa | wartość” w osobnych polach zamiast ręcznego pisania kresek.
   function pairs(field,hints,addLabel){
     field.nextElementSibling?.matches('.rkv-pairs') && field.nextElementSibling.remove();
@@ -238,7 +288,9 @@
   }
   function enhance(root){
     all('textarea[data-pairs]',root).forEach(field=>pairs(field,field.dataset.pairs.split('|'),'Dodaj kolejny'));
+    all('textarea[data-links]',root).forEach(links);
     if(!mediaAccess) return;
+    all('textarea[data-documents]',root).forEach(documents);
     all('input[data-image],select[name="featured_image"],select[name="og_image"],select[name="block_media_url[]"],input[name="featured_image"],input[name="cover_image"],input[name="photo"],input[name="hero_image"],input[name="image_url"],input[name="og_image"]',root).filter(f=>!['file','hidden'].includes(f.type)).forEach(single);
     all('textarea[data-gallery]',root).forEach(gallery);
   }
