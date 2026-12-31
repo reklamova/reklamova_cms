@@ -51,7 +51,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
 .layout { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 20px 12px 12px; background: var(--side); }
 .brand { display: flex; align-items: center; min-height: 44px; margin: 0 12px 16px; color: var(--ink); text-decoration: none; }
-.brand-client-logo { display: block; max-width: 168px; max-height: 40px; object-fit: contain; object-position: left center; }
+.brand-client-logo { display: block; width: 168px; height: 40px; object-fit: contain; object-position: left center; }
 .brand-client-text { font-size: 17px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .sidebar nav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-bottom: 16px; }
 .sidebar nav a, .nav-group > summary, .editor-help {
@@ -286,7 +286,7 @@ pre { max-width: 100%; overflow: auto; padding: 14px 16px; border-radius: var(--
 .auth-screen { display: grid; grid-template-rows: 1fr auto; justify-items: center; min-height: 100vh; min-height: 100dvh; padding: 32px 24px; }
 .auth-card-wrap { align-self: center; width: min(380px, 100%); }
 .auth-brand { min-height: 48px; margin-bottom: 40px; }
-.login-client-logo { display: block; max-width: 220px; max-height: 64px; object-fit: contain; object-position: left; }
+.login-client-logo { display: block; width: 220px; max-width: 100%; height: 64px; object-fit: contain; object-position: left; }
 .login-client-text { font-size: 22px; font-weight: 600; }
 .auth-brand-x, .auth-brand .auth-reklamova-logo, .auth-eyebrow, .auth-copy { display: none; }
 .auth-card h1 { margin-bottom: 24px; font-size: 30px; letter-spacing: -.015em; }
@@ -309,7 +309,7 @@ pre { max-width: 100%; overflow: auto; padding: 14px 16px; border-radius: var(--
   .layout { display: block; }
   .sidebar { z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; height: auto; max-height: 100dvh; padding: 8px 20px; border-bottom: 1px solid var(--line); }
   .brand { margin: 0; }
-  .brand-client-logo { max-height: 32px; }
+  .brand-client-logo { height: 32px; }
   .sidebar-toggle { display: inline-flex; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); background: var(--paper); color: var(--ink); }
   .sidebar-toggle:hover { background: var(--paper); }
   .sidebar nav, .sidebar-foot { grid-column: 1 / -1; display: none; }

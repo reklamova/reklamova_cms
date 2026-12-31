@@ -50,10 +50,11 @@ final class Mailer
 
     private function encodeHeader(string $value): string
     {
-        if (preg_match('/[^\x20-\x7E]/', $value) !== 1) {
+        $value = str_replace(["\r", "\n"], '', $value);
+        if (preg_match('/[^\x20-\x7E]/', $value) === 1) {
             return '=?UTF-8?B?' . base64_encode($value) . '?=';
         }
 
-        return str_replace(["\r", "\n"], '', $value);
+        return $value;
     }
 }
