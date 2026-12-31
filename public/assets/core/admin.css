@@ -152,6 +152,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .form-actions { margin-top: 20px; }
 .actions form { margin: 0; }
+/* Moduły klientów wstawiają te elementy wprost między karty. */
+.content > .actions:not(nav), .content > p { margin: 0 0 20px; }
 .central-note, .screen-help, .update-client-note, .trust-type-help, .privacy-panel-soft { padding: 16px 20px; border-radius: var(--r); background: var(--side); font-size: 15px; }
 .screen-help h2, .screen-help div + div { display: none; }
 .notice, .error { max-width: none !important; margin: 0 0 24px !important; padding: 14px 18px; border-radius: var(--r); background: var(--ok-soft); color: var(--ok) !important; font-weight: 500; }
@@ -295,10 +297,10 @@ tr.is-new td:first-child b::after { content: "Nowe"; margin-left: 8px; padding: 
 .rkv-toolbar p { margin: 0 0 11px; }
 .list-toolbar { margin-bottom: 20px; }
 .pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 24px; color: var(--ink-2); font-size: 15px; }
-.privacy-tabs, .rkv-tabs { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
-:is(.privacy-tabs, .rkv-tabs) .button { min-height: 44px; margin-bottom: -1px; padding: 8px 0; border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; background: none; color: var(--ink); font-weight: 600; }
-:is(.privacy-tabs, .rkv-tabs) .button.secondary { border-bottom-color: transparent; color: var(--ink-2); font-weight: 500; }
-:is(.privacy-tabs, .rkv-tabs) .button:hover { color: var(--ink); border-bottom-color: var(--line-strong); }
+.privacy-tabs, .rkv-tabs, .content > nav.actions { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+:is(.privacy-tabs, .rkv-tabs, .content > nav.actions) .button { min-height: 44px; margin-bottom: -1px; padding: 8px 0; border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; background: none; color: var(--ink); font-weight: 600; }
+:is(.privacy-tabs, .rkv-tabs, .content > nav.actions) .button.secondary { border-bottom-color: transparent; color: var(--ink-2); font-weight: 500; }
+:is(.privacy-tabs, .rkv-tabs, .content > nav.actions) .button:hover { color: var(--ink); border-bottom-color: var(--line-strong); }
 
 /* Start */
 .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px; margin-bottom: 32px; padding: 44px 0 0 44px; border-radius: 28px; background: var(--night); color: #fff; overflow: hidden; }
