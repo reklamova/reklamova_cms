@@ -24,7 +24,7 @@ final class PhotoGallery
 
     public static function requested(): bool
     {
-        return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['gallery']);
+        return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && is_string($_POST['gallery_action'] ?? null);
     }
 
     /** Obsługuje zapis (JSON) albo zwraca HTML ekranu. */
@@ -40,7 +40,7 @@ final class PhotoGallery
                 http_response_code(419);
                 $result = ['error' => 'Sesja wygasła. Odśwież stronę i spróbuj ponownie.'];
             } else {
-                $result = $this->change((string) $_POST['gallery']);
+                $result = $this->change((string) $_POST['gallery_action']);
             }
         } catch (\InvalidArgumentException $error) {
             http_response_code(422);

@@ -24,4 +24,11 @@ if (function_exists('imagewebp')) {
     $check((getimagesizefromstring($image) ?: [0])[0] === 480, 'szerokość 480');
     $check($send('/uploads/../tajne.jpg') === '' && $send('/tajne.jpg') === '' && $send('/uploads/a.jpg', '99') === '', 'tylko dozwolone pliki i rozmiary');
 }
+// Formularz modułu może mieć własne pole „gallery” ze zdjęciami i nie może trafić do ekranu zdjęć.
+require __DIR__ . '/../app/core/Admin/PhotoGallery.php';
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['title' => 'Kuchnia', 'gallery' => '["/uploads/a.jpg"]'];
+$check(!\Reklamova\Cms\Admin\PhotoGallery::requested(), 'pole gallery w formularzu modułu');
+$_POST = ['gallery_action' => 'visible'];
+$check(\Reklamova\Cms\Admin\PhotoGallery::requested(), 'działanie ekranu zdjęć');
 echo "OK\n";

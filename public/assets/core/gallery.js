@@ -16,7 +16,7 @@
 
   async function send(action, values = {}) {
     const data = new FormData();
-    data.set('gallery', action);
+    data.set('gallery_action', action);
     data.set('_csrf', box.dataset.csrf);
     for (const [key, value] of Object.entries(values)) {
       if (Array.isArray(value)) value.forEach(item => data.append(key + '[]', item));
