@@ -319,12 +319,12 @@ final class AdminController
             ['/admin/business/faqs', 'Najczęstsze pytania', 'Pytania klientów i Twoje odpowiedzi.'],
             $this->moduleActive('mero') ? ['/admin/mero/articles', 'Poradnik', 'Artykuły i porady dla klientów.'] : ['/admin/knowledge', 'Poradnik', 'Artykuły i porady dla klientów.'],
         ];
-        // Ekrany modułów klienta, których rdzeń nie zna, też mają swoje miejsce na starcie.
-        foreach ($this->view->contentNavigation($user) as $href => $label) {
-            $offer[] = [$href, $label, ''];
-        }
         if ($this->permissions->can($user, 'manage_media')) {
             $offer[] = ['/admin/media', 'Zdjęcia i pliki', 'Wszystkie zdjęcia wgrane na stronę. Tu dodasz nowe.'];
+        }
+        // Ekrany modułów klienta, których rdzeń nie zna, też mają swoje miejsce na starcie.
+        foreach ($this->view->contentNavigation($user) as $href => $label) {
+            $offer[] = [$href, $label, 'Dodaj, popraw lub usuń wpisy.'];
         }
         foreach (array_filter($offer) as [$href, $title, $description]) {
             $core = in_array($href, ['/admin/pages', '/admin/media', $home], true);
@@ -332,11 +332,13 @@ final class AdminController
                 $actions[$href] = ['title' => $title, 'html' => $this->quickAction($href, $title, $description)];
             }
         }
-        $cards = implode('', array_column($actions, 'html'));
+        // Osiem kafli to dwa równe rzędy; reszta zostaje w menu.
+        $cards = implode('', array_slice(array_column($actions, 'html'), 0, 8));
 
         $unread = $this->view->editor('unread');
         $leads = $this->moduleActive('mero') && !$this->moduleActive('leads') ? '/admin/mero/leads' : '/admin/leads';
-        if ($this->editorial->allowed($leads)) {
+        $inquiries = $this->editorial->allowed($leads) ? $this->inquiriesHtml($leads) : '';
+        if ($inquiries === '' && $this->editorial->allowed($leads)) {
             $new = $unread && $leads === '/admin/leads' ? (int) $unread() : 0;
             $cards .= $this->quickAction($leads, 'Zapytania od klientów', $new > 0 ? 'Nowe wiadomości: ' . $new : 'Wiadomości wysłane przez formularz na stronie.');
         }
@@ -345,14 +347,122 @@ final class AdminController
             $cards = '<div class="quick-card quick-card--empty"><b>To konto nie ma jeszcze dostępu do edycji</b><span>Napisz do Reklamova, żeby je włączyć.</span></div>';
         }
 
+        $first = trim(explode(' ', trim((string) ($user['name'] ?? '')))[0]);
+        $hello = $first !== '' && !str_contains($first, '@') ? 'Dzień dobry, ' . $first : 'Dzień dobry';
+        $chips = '';
+        foreach (array_slice(array_filter($this->editorial->standardPages(), static fn(array $page): bool => ($page['status'] ?? '') === 'published'), 0, 4, true) as $page) {
+            $chips .= '<a href="' . $this->h($page['editor_url'] ?? '/admin/pages/edit?id=' . (int) $page['id']) . '">' . $this->h(($page['slug'] ?? '') === 'home' ? 'Strona główna' : (string) $page['title']) . '</a>';
+        }
+        $address = (string) (new Config($this->container))->get('app', 'url', '');
+        $address = preg_replace('~^https?://(?:www\.)?|/$~', '', $address) ?: (string) ($_SERVER['HTTP_HOST'] ?? '');
         $content = $notices
-            . '<section class="find" role="search"><form method="get" action="/admin" class="find-box" data-find>' . AdminView::icon('search')
+            . '<section class="hero' . ($query !== '' ? ' is-searching' : '') . '"><div class="hero-copy"><p class="hero-hello">' . $this->h($hello) . '</p><h1>Co chcesz dziś zmienić na stronie?</h1>'
+            . '<form method="get" action="/admin" class="find-box" data-find role="search">' . AdminView::icon('search')
             . '<input type="search" name="q" value="' . $this->h($query) . '" aria-label="Szukaj tekstu, strony lub produktu" placeholder="Wpisz tekst ze strony" autocomplete="off"><button>Szukaj</button></form>'
-            . '<p class="find-hint">Pokażemy miejsce, w którym można go poprawić. Możesz też wpisać nazwę produktu albo wkleić adres strony.</p>'
-            . '<div data-found aria-live="polite">' . ($query !== '' ? $this->foundHtml($query) : '') . '</div></section>'
-            . '<section class="panel quick-panel"><h2>Wybierz, co chcesz poprawić</h2><div class="quick-grid">' . $cards . '</div></section>';
+            . '<p class="hero-hint">Skopiuj kilka słów ze swojej strony. Pokażemy, gdzie je poprawić.</p>'
+            . ($chips !== '' ? '<div class="hero-chips"><span>Szybkie przejście</span>' . $chips . '</div>' : '') . '</div>'
+            // Podgląd bez skryptów: nie nabija statystyk odwiedzin i nie pokazuje okna cookies.
+            . '<div class="hero-site"><div class="hero-window"><div class="hero-window__bar"><i></i><i></i><i></i><span>' . $this->h($address) . '</span></div>'
+            . '<div class="hero-window__view"><iframe src="/" title="Podgląd strony głównej" sandbox="allow-same-origin" tabindex="-1" aria-hidden="true" data-site-preview></iframe></div></div>'
+            . ($home ? '<a class="button" href="' . $this->h($home) . '">Edytuj stronę główną</a>' : '') . '</div></section>'
+            . '<div data-found aria-live="polite">' . ($query !== '' ? $this->foundHtml($query) : '') . '</div>'
+            . '<section class="quick-panel"><h2>Wybierz, co chcesz poprawić</h2><div class="quick-grid">' . $cards . '</div></section>'
+            . '<div class="start-columns">' . $this->recentHtml() . $inquiries . '</div>';
 
-        $this->view->render('Co chcesz zmienić?', $content, $user);
+        $this->view->render('Start', $content, $user);
+    }
+
+    /** Ostatnio zmieniane treści, które to konto może edytować. */
+    private function recentHtml(): string
+    {
+        $sources = [
+            ['/admin/pages', '/admin/pages/edit', 'cms_pages', 'title', 'featured_image', 'Podstrona'],
+            ['/admin/catalog/products', '/admin/catalog/products', 'catalog_products', 'name', 'featured_image', 'Produkt'],
+            ['/admin/knowledge', '/admin/knowledge', 'knowledge_articles', 'title', 'cover_image', 'Poradnik'],
+            ['/admin/business/cases', '/admin/business/cases', 'business_case_studies', 'title', 'cover_image', 'Realizacja'],
+            ['/admin/business/services', '/admin/business/services', 'business_services', 'title', 'featured_image', 'Usługa'],
+            ['/admin/mero/articles', '/admin/mero/articles', 'mero_articles', 'title', 'cover_image', 'Poradnik'],
+        ];
+        $items = [];
+        foreach ($sources as [$screen, $edit, $table, $name, $image, $label]) {
+            if ($screen === '/admin/pages' ? !$this->permissions->can($this->auth->user() ?? [], 'manage_pages') : !$this->editorial->allowed($screen)) {
+                continue;
+            }
+            try {
+                foreach ($this->pdo->query("SELECT id, $name AS title, $image AS image, updated_at FROM $table ORDER BY updated_at DESC LIMIT 5")->fetchAll() as $row) {
+                    $items[] = $row + ['href' => $edit . '?id=' . (int) $row['id'], 'label' => $label, 'screen' => $screen];
+                }
+            } catch (\PDOException) {
+                continue; // moduł bez tej tabeli albo ze starszą budową
+            }
+        }
+        usort($items, static fn(array $a, array $b): int => strcmp((string) $b['updated_at'], (string) $a['updated_at']));
+        $html = '';
+        foreach (array_slice($items, 0, 5) as $item) {
+            $html .= '<li><a href="' . $this->h($item['href']) . '">' . AdminView::thumb((string) $item['image'], $item['screen'])
+                . '<span><b>' . $this->h($item['title']) . '</b><small>' . $this->h($item['label']) . '</small></span><time>' . $this->h($this->ago((string) $item['updated_at'])) . '</time></a></li>';
+        }
+
+        return $html === '' ? '' : '<section class="panel recent"><h2>Ostatnio zmieniane</h2><ul>' . $html . '</ul></section>';
+    }
+
+    private function inquiriesHtml(string $screen): string
+    {
+        $table = $screen === '/admin/leads' ? 'cms_leads' : 'mero_leads';
+        try {
+            $months = [];
+            for ($i = 5; $i >= 0; $i--) {
+                $months[date('Y-m', strtotime("first day of -$i month"))] = 0;
+            }
+            $statement = $this->pdo->prepare("SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS total FROM $table WHERE created_at >= ? GROUP BY month");
+            $statement->execute([array_key_first($months) . '-01']);
+            foreach ($statement->fetchAll() as $row) {
+                if (isset($months[$row['month']])) {
+                    $months[$row['month']] = (int) $row['total'];
+                }
+            }
+            $latest = $this->pdo->query("SELECT name, email, created_at, status FROM $table ORDER BY created_at DESC, id DESC LIMIT 3")->fetchAll();
+        } catch (\PDOException) {
+            return '';
+        }
+        $names = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+        $max = max(1, ...array_values($months));
+        $bars = '';
+        foreach ($months as $month => $total) {
+            $label = $names[(int) substr($month, 5) - 1];
+            $bars .= '<li' . ($month === date('Y-m') ? ' class="is-now"' : '') . '><b>' . $total . '</b><i style="height:' . max(4, (int) round($total / $max * 100)) . '%"></i><span>' . $label . '</span></li>';
+        }
+        $people = '';
+        foreach ($latest as $row) {
+            $name = $this->h(trim((string) ($row['name'] ?? '')) ?: (string) ($row['email'] ?? 'Klient'));
+            $people .= '<li>' . AdminView::avatar($name) . '<span><b>' . $name . '</b><small>' . $this->h((string) ($row['email'] ?? '')) . '</small></span>'
+                . (($row['status'] ?? '') === 'new' ? '<em class="pill pill--new">Nowe</em>' : '<time>' . $this->h($this->ago((string) $row['created_at'])) . '</time>') . '</li>';
+        }
+
+        return '<section class="panel inquiries"><header><div><h2>Zapytania od klientów</h2><p>Ostatnie 6 miesięcy</p></div><strong>' . array_sum($months) . '</strong></header>'
+            . '<ol class="bars" aria-label="Liczba zapytań w miesiącu">' . $bars . '</ol>'
+            . ($people !== '' ? '<ul class="people">' . $people . '</ul>' : '<p>Nie ma jeszcze żadnych wiadomości. Pojawią się tu, gdy ktoś wypełni formularz na stronie.</p>')
+            . '<a class="button secondary" href="' . $this->h($screen) . '">Zobacz wszystkie zapytania</a></section>';
+    }
+
+    private function countTable(string $table): int
+    {
+        try {
+            return (int) $this->pdo->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn();
+        } catch (\PDOException) {
+            return 0;
+        }
+    }
+
+    private function ago(string $date): string
+    {
+        $time = strtotime($date);
+        if (!$time) {
+            return '';
+        }
+        $days = (int) round((strtotime('today') - strtotime('today', $time)) / 86400);
+
+        return $days <= 0 ? 'dziś, ' . date('H:i', $time) : ($days === 1 ? 'wczoraj' : ($days < 7 ? $days . ' dni temu' : date('d.m.Y', $time)));
     }
 
     private function foundHtml(string $query): string
@@ -407,11 +517,11 @@ final class AdminController
             $menu = !empty($row['show_in_menu']) ? 'W menu' : '';
             $see = ($row['status'] ?? '') === 'published' ? '<a class="button secondary" target="_blank" rel="noopener" href="' . $this->h($url) . '">Zobacz na stronie</a>' : '';
             if (isset($row['editor_url'])) {
-                $body .= '<tr><td><b>' . $this->h($row['title']) . '</b><br><small>' . $this->h($url) . '</small></td><td>' . $this->h($row['group']) . '</td><td class="minor">' . $menu . '</td><td>' . $this->statusPill($row['status']) . '</td>'
+                $body .= '<tr><td>' . AdminView::thumb('', (string) $row['editor_url']) . '<b>' . $this->h($row['title']) . '</b><br><small>' . $this->h($url) . '</small></td><td>' . $this->h($row['group']) . '</td><td class="minor">' . $menu . '</td><td>' . $this->statusPill($row['status']) . '</td>'
                     . '<td><div class="actions"><a class="button secondary" href="' . $this->h($row['editor_url']) . '">Edytuj</a>' . $see . '</div></td></tr>';
                 continue;
             }
-            $body .= '<tr><td><b>' . $this->h($url === '/' ? 'Strona główna' : ($row['title'] ?? '')) . '</b><br><small>' . $this->h($url) . '</small></td><td>Podstrona</td><td class="minor">' . $menu . '</td>'
+            $body .= '<tr><td>' . AdminView::thumb((string) ($row['featured_image'] ?? ''), $url === '/' ? '/admin' : '/admin/pages') . '<b>' . $this->h($url === '/' ? 'Strona główna' : ($row['title'] ?? '')) . '</b><br><small>' . $this->h($url) . '</small></td><td>Podstrona</td><td class="minor">' . $menu . '</td>'
                 . '<td>' . $this->statusPill((string) ($row['status'] ?? 'draft')) . '</td>'
                 . '<td><div class="actions">'
                 . '<a class="button secondary" href="/admin/pages/edit?id=' . (int) $row['id'] . '">Edytuj</a>'
@@ -1325,7 +1435,11 @@ final class AdminController
 
     private function quickAction(string $href, string $title, string $description): string
     {
-        return '<a class="quick-card" href="' . $this->h($href) . '">' . AdminView::iconForPath($href) . '<b>' . $this->h($title) . '</b><span>' . $this->h($description) . '</span></a>';
+        $table = ['/admin/pages' => 'cms_pages', '/admin/catalog/products' => 'catalog_products', '/admin/catalog/categories' => 'catalog_categories', '/admin/business/services' => 'business_services',
+            '/admin/business/cases' => 'business_case_studies', '/admin/business/faqs' => 'business_faqs', '/admin/knowledge' => 'knowledge_articles', '/admin/mero/articles' => 'mero_articles', '/admin/media' => 'cms_media'][$href] ?? '';
+        $count = $table !== '' ? $this->countTable($table) : 0;
+
+        return '<a class="quick-card tone-' . AdminView::toneForPath($href) . '" href="' . $this->h($href) . '"><i class="tile">' . AdminView::iconForPath($href) . '</i>' . ($count > 0 ? '<em>' . $count . '</em>' : '') . '<b>' . $this->h($title) . '</b><span>' . $this->h($description) . '</span></a>';
     }
 
     private function updateProgressScript(): string

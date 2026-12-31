@@ -59,12 +59,12 @@ return static function (array $container, PDO $pdo, array $module): array {
                 $statusOptions .= '<option value="' . $h($value) . '"' . ((string) $lead['status'] === $value ? ' selected' : '') . '>' . $h($label) . '</option>';
             }
             $statusCell = $canManage
-                ? '<form method="post" class="lead-status-form">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $lead['id'] . '"><select name="status">' . $statusOptions . '</select><textarea name="note" placeholder="Notatka">' . $h($lead['note']) . '</textarea><button class="secondary">Zapisz</button></form>'
+                ? '<form method="post" class="lead-status-form">' . Csrf::field() . '<input type="hidden" name="id" value="' . (int) $lead['id'] . '"><select name="status">' . $statusOptions . '</select><button class="secondary">Zapisz</button><details' . (trim((string) $lead['note']) !== '' ? ' open' : '') . '><summary>Notatka dla siebie</summary><textarea name="note" aria-label="Notatka">' . $h($lead['note']) . '</textarea></details></form>'
                 : '<b>' . $h($statuses[(string) $lead['status']] ?? $lead['status']) . '</b><br><small>' . $h($lead['note']) . '</small>';
-            $rows .= '<tr><td><b>' . $h($lead['name'] ?: 'Bez nazwy') . '</b><br>' . $mail . '<br>' . $phone . '</td>'
+            $rows .= '<tr' . ($lead['status'] === 'new' ? ' class="is-new"' : '') . '><td>' . \Reklamova\Cms\Admin\AdminView::avatar((string) ($lead['name'] ?: '?')) . '<b>' . $h($lead['name'] ?: 'Bez nazwy') . '</b><br>' . $mail . '<br>' . $phone . '</td>'
                 . '<td>' . $h($source) . '</td>'
                 . '<td>' . nl2br($h($lead['message'])).$detail . '</td>'
-                . '<td>' . $h(date('d.m.Y, H:i', strtotime((string) $lead['created_at']) ?: 0)) . '</td>'
+                . '<td>' . $h(date('d.m.Y H:i', strtotime((string) $lead['created_at']) ?: 0)) . '</td>'
                 . '<td>' . $statusCell . '</td></tr>';
         }
 
