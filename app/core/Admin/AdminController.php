@@ -101,6 +101,7 @@ final class AdminController
             '/admin/pages/edit' => $this->editPage($user),
             '/admin/pages/preview' => $this->previewPage($user),
             '/admin/media' => $this->media($user),
+            '/admin/thumb' => Thumbnail::send($this->container['public_path'], $this->container['storage_path']),
             '/admin/settings' => $this->settings($user),
             '/admin/account' => $this->account($user),
             '/admin/modules' => $this->modules($user),
@@ -488,6 +489,10 @@ final class AdminController
     private function pages(array $user): void
     {
         $repo = new PageRepository($this->pdo);
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'menu') {
+            $this->toggleMenu($user, $repo);
+            return;
+        }
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && Csrf::verify($_POST['_csrf'] ?? null)) {
             $action = (string) ($_POST['action'] ?? '');
             $pageId = (int) ($_POST['id'] ?? 0);
@@ -514,14 +519,17 @@ final class AdminController
         foreach ($rows as $row) {
             $url = '/' . trim((string) ($row['slug'] ?? ''), '/');
             $url = $url === '/home' ? '/' : $url;
-            $menu = !empty($row['show_in_menu']) ? 'W menu' : '';
+            $name = isset($row['editor_url']) || $url !== '/' ? (string) ($row['title'] ?? '') : 'Strona główna';
+            $menu = $this->menuSwitchable($row)
+                ? '<td class="menu-cell"><label class="switch"><input type="checkbox" role="switch" data-menu-url="' . $this->h($url) . '" aria-label="Pokaż w menu strony: ' . $this->h($name) . '"' . (!empty($row['show_in_menu']) ? ' checked' : '') . '><span>W menu</span></label></td>'
+                : '<td class="minor">' . (!empty($row['show_in_menu']) ? 'W menu' : '') . '</td>';
             $see = ($row['status'] ?? '') === 'published' ? '<a class="button secondary" target="_blank" rel="noopener" href="' . $this->h($url) . '">Zobacz na stronie</a>' : '';
             if (isset($row['editor_url'])) {
-                $body .= '<tr><td>' . AdminView::thumb('', (string) $row['editor_url']) . '<b>' . $this->h($row['title']) . '</b><br><small>' . $this->h($url) . '</small></td><td>' . $this->h($row['group']) . '</td><td class="minor">' . $menu . '</td><td>' . $this->statusPill($row['status']) . '</td>'
+                $body .= '<tr><td>' . AdminView::thumb('', (string) $row['editor_url']) . '<b>' . $this->h($row['title']) . '</b><br><small>' . $this->h($url) . '</small></td><td>' . $this->h($row['group']) . '</td>' . $menu . '<td>' . $this->statusPill($row['status']) . '</td>'
                     . '<td><div class="actions"><a class="button secondary" href="' . $this->h($row['editor_url']) . '">Edytuj</a>' . $see . '</div></td></tr>';
                 continue;
             }
-            $body .= '<tr><td>' . AdminView::thumb((string) ($row['featured_image'] ?? ''), $url === '/' ? '/admin' : '/admin/pages') . '<b>' . $this->h($url === '/' ? 'Strona główna' : ($row['title'] ?? '')) . '</b><br><small>' . $this->h($url) . '</small></td><td>Podstrona</td><td class="minor">' . $menu . '</td>'
+            $body .= '<tr><td>' . AdminView::thumb((string) ($row['featured_image'] ?? ''), $url === '/' ? '/admin' : '/admin/pages') . '<b>' . $this->h($url === '/' ? 'Strona główna' : ($row['title'] ?? '')) . '</b><br><small>' . $this->h($url) . '</small></td><td>Podstrona</td>' . $menu . ''
                 . '<td>' . $this->statusPill((string) ($row['status'] ?? 'draft')) . '</td>'
                 . '<td><div class="actions">'
                 . '<a class="button secondary" href="/admin/pages/edit?id=' . (int) $row['id'] . '">Edytuj</a>'
@@ -532,13 +540,64 @@ final class AdminController
         }
 
         $filter = count($rows) > 6 ? '<div class="rkv-toolbar list-toolbar"><label>Znajdź stronę<input type="search" data-filter-table placeholder="Nazwa lub adres"></label></div>' : '';
-        $content = $summary . '<section class="panel">' . $filter . '<table class="page-table"><thead><tr><th>Strona</th><th>Rodzaj</th><th>Menu</th><th>Widoczność</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="5">Nie ma jeszcze żadnej podstrony. Dodaj pierwszą.</td></tr>') . '</tbody></table></section>';
+        $content = $summary . '<section class="panel">' . $filter . '<table class="page-table" data-csrf="' . $this->h(Csrf::token()) . '"><thead><tr><th>Strona</th><th>Rodzaj</th><th>W menu</th><th>Widoczność</th><th></th></tr></thead><tbody>' . ($body ?: '<tr><td colspan="5">Nie ma jeszcze żadnej podstrony. Dodaj pierwszą.</td></tr>') . '</tbody></table></section>';
 
         if (!$this->permissions->canManageTechnicalSettings($user)) {
             $content = '<div class="client-simple-page-list">' . $content . '</div>';
         }
 
         $this->view->render('Podstrony', $content, $user);
+    }
+
+    /** Menu trzymane w module klienta zmienia tylko ten moduł, przez hak menu_toggle. */
+    private function menuSwitchable(array $row): bool
+    {
+        if ($this->view->editor('menu_toggle')) {
+            $switchable = $this->view->editor('menu_switchable');
+            $slug = trim((string) ($row['slug'] ?? ''), '/');
+
+            return !$switchable || $switchable($slug === 'home' || $slug === '' ? '/' : '/' . $slug);
+        }
+
+        return !$this->view->editor('menu_paths') && !isset($row['editor_url']) && isset($row['id']);
+    }
+
+    private function toggleMenu(array $user, PageRepository $repo): void
+    {
+        $answer = static function (int $status, array $body): void {
+            http_response_code($status);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: private, no-store');
+            echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        };
+        if (!Csrf::verify(is_string($_POST['_csrf'] ?? null) ? $_POST['_csrf'] : null)) {
+            $answer(419, ['error' => 'Sesja wygasła. Odśwież stronę i spróbuj ponownie.']);
+            return;
+        }
+        $url = is_string($_POST['url'] ?? null) ? $_POST['url'] : '';
+        $row = $this->editorial->standardPages()[$url] ?? null;
+        if (!$row || !$this->menuSwitchable($row)) {
+            $answer(404, ['error' => 'Tej strony nie można przełączyć z listy.']);
+            return;
+        }
+        $visible = ($_POST['visible'] ?? '') === '1';
+        try {
+            if ($hook = $this->view->editor('menu_toggle')) {
+                $hook($url, (string) $row['title'], $visible, $user);
+            } else {
+                $repo->setMenuVisibility((int) $row['id'], $visible);
+            }
+        } catch (\InvalidArgumentException $exception) {
+            $answer(422, ['error' => $exception->getMessage()]);
+            return;
+        } catch (\Throwable $exception) {
+            error_log('CMS menu toggle: ' . $exception->getMessage());
+            $answer(500, ['error' => 'Nie udało się zapisać. Spróbuj ponownie.']);
+            return;
+        }
+        $this->activity->log($user, 'page.menu', 'page', isset($row['id']) ? (int) $row['id'] : null, null, ['url' => $url, 'visible' => $visible]);
+        $draft = $visible && ($row['status'] ?? '') !== 'published';
+        $answer(200, ['message' => $draft ? 'Zapisano. Strona pojawi się w menu, gdy ją opublikujesz.' : ($visible ? 'Zapisano. Strona jest w menu.' : 'Zapisano. Strona zniknęła z menu.')]);
     }
 
     private function editPage(array $user): void
@@ -971,7 +1030,7 @@ final class AdminController
     }
 
     /** Some hosts run the web site and the console on different PHP versions. */
-    private static function uploadLimitBytes(string $value): int
+    public static function uploadLimitBytes(string $value): int
     {
         if (function_exists('ini_parse_quantity')) {
             return max(0, ini_parse_quantity($value));
@@ -990,13 +1049,7 @@ final class AdminController
 
     private function media(array $user): void
     {
-        $config = new Config($this->container);
-        $limit = (int)$config->get('app','media_max_upload_bytes',class_exists(\Reklamova\Cms\Media\MediaUploadPolicy::class) ? 25*1024*1024 : 10*1024*1024);
-        foreach (['upload_max_filesize','post_max_size'] as $setting) {
-            $bound=self::uploadLimitBytes((string)ini_get($setting));
-            if ($bound>0) { $limit=min($limit,$bound); }
-        }
-        (new MediaLibrary($this->pdo,$this->container['public_path'],$this->view,$this->activity,$limit))->screen($user);
+        (new MediaLibrary($this->pdo,$this->container['public_path'],$this->view,$this->activity,MediaLibrary::limit($this->container)))->screen($user);
     }
 
     private function settings(array $user): void

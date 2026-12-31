@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Reklamova\Cms\Admin\AdminView;
+use Reklamova\Cms\Admin\PhotoGallery;
+use Reklamova\Cms\Admin\Thumbnail;
 use Reklamova\Cms\Auth\Csrf;
 use Reklamova\Cms\Modules\Business\BusinessRepository;
 use Reklamova\Cms\Support\Url;
@@ -212,7 +214,8 @@ return static function (array $container, PDO $pdo, array $module): array {
         $message=isset($_GET['saved']) ? '<p role="status" class="notice">Zmiany zapisane.</p>' : '';
         $failed=false;
         $history=static fn(int $id)=>new \Reklamova\Cms\Admin\EditorialHistory($pdo,'business.'.$type.'.'.$id);
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET')==='POST') {
+        $gallery=null;
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET')==='POST' && !($type==='cases' && PhotoGallery::requested())) {
             try {
                 if (!is_string($_POST['_csrf'] ?? null) || !Csrf::verify($_POST['_csrf'])) { throw new \InvalidArgumentException('Sesja wygasła. Odśwież formularz.'); }
                 $id=(int)($_POST['id'] ?? 0);
@@ -263,6 +266,33 @@ return static function (array $container, PDO $pdo, array $module): array {
                 $failed=true;
                 $message='<p class="error" role="alert">'.$h($e instanceof \InvalidArgumentException ? $e->getMessage() : 'Nie zapisano zmian. Sprawdź adres i wymagane pola.').'</p>';
             }
+        }
+        if ($type==='cases' && !$failed && !isset($_GET['id']) && !isset($_GET['new'])) {
+            $status=static function (int $caseId, bool $visible) use ($repo,$pdo,$history,$view): void {
+                $before=$repo->find('cases',$caseId);
+                $snapshot=$view->editor('business_snapshot');
+                $history($caseId)->remember($before+($snapshot ? $snapshot('cases',$before) : []));
+                $pdo->prepare('UPDATE business_case_studies SET status=? WHERE id=?')->execute([$visible ? 'published' : 'draft',$caseId]);
+            };
+            $gallery=(new PhotoGallery($container,$pdo,$view,$user,[
+                'entity'=>'business.case',
+                'items'=>static fn(): array=>array_map(static fn(array $case): array=>[
+                    'id'=>$case['id'],'title'=>$case['title'],'text'=>$case['industry'] ?: strip_tags((string)$case['summary']),'image'=>$case['cover_image'],
+                    'visible'=>$case['status']==='published','edit_url'=>'/admin/business/cases?id='.$case['id'],'url'=>'/realizacje/'.$case['slug'],
+                ],$repo->all('cases')),
+                'visible'=>$status,
+                'delete'=>static fn(int $caseId)=>$repo->delete('cases',$caseId),
+                'order'=>static function (array $ids) use ($pdo): void {
+                    $query=$pdo->prepare('UPDATE business_case_studies SET sort_order=? WHERE id=?');
+                    $pdo->beginTransaction();
+                    try {
+                        foreach ($ids as $order=>$caseId) { $query->execute([$order+1,$caseId]); }
+                        $pdo->commit();
+                    } catch (\Throwable $error) { $pdo->rollBack(); throw $error; }
+                },
+                'add_url'=>'/admin/business/cases?new=1','add_label'=>'Dodaj realizację',
+            ]))->handle();
+            if ($gallery===null) { return; }
         }
         $edit=$id ? $repo->find($type,$id) : null;
         $mode=$edit || isset($_GET['new']) || $failed;
@@ -324,7 +354,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             $rows .= '<tr>';
             if ($type==='cases' || $type==='services') {
                 $image=$item[$type==='cases'?'cover_image':'featured_image'] ?? '';
-                $rows.='<td>'.(preg_match('~^/(uploads|assets)/~',$image) ? '<img class="rkv-small-photo" loading="lazy" src="'.$h($image).'" alt="">' : '—').'</td>';
+                $rows.='<td>'.(preg_match('~^/(uploads|assets)/~',$image) ? '<img class="rkv-small-photo" loading="lazy" src="'.$h(Thumbnail::url($image)).'" alt="">' : '—').'</td>';
             }
             foreach ($section['columns'] as $field => $label) {
                 $value=$item[$field] ?? '';
@@ -368,7 +398,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             $link=$destination!=='' ? '<a href="'.$h($destination).'" target="_blank" rel="noopener">Zobacz tę podstronę</a>' : '';
             $tabsHtml='<nav class="actions rkv-tabs" aria-label="'.$h($name).'"><a class="button" aria-current="page" href="'.$section['route'].'">'.$h($listName).'</a><a class="button secondary" href="'.$h($settingsUrl).'">'.$h($settingsLabel).'</a>'.$link.'</nav>';
         }
-        $view->render($collection[0] ?? $section['label'], $tabsHtml.$intro.$message.($mode ? $form : $start.$list), $user);
+        $view->render($collection[0] ?? $section['label'], $tabsHtml.$intro.$message.($mode ? $form : ($gallery ?? $start.$list)), $user);
     };
 
     $dashboard = static function (AdminView $view, array $user) use ($repo, $tabs, $h): void {

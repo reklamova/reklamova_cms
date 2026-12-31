@@ -71,6 +71,11 @@ final class PageRepository
     }
 
 
+    public function setMenuVisibility(int $id, bool $visible): void
+    {
+        $this->pdo->prepare('UPDATE cms_pages SET show_in_menu = ? WHERE id = ?')->execute([$visible ? 1 : 0, $id]);
+    }
+
     /** @return array<int, array{slug: string, updated_at: string}> */
     public function publishedSeoEntries(): array
     {

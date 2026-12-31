@@ -110,7 +110,7 @@ final class AdminView
     public static function thumb(string $image, string $screen): string
     {
         return preg_match('~^/(?!/)[^?#"<>]+\.(?:png|jpe?g|webp|gif|avif|svg)$~iD', $image)
-            ? '<img class="thumb" loading="lazy" decoding="async" alt="" src="' . htmlspecialchars($image, ENT_QUOTES, 'UTF-8') . '">'
+            ? '<img class="thumb" loading="lazy" decoding="async" alt="" src="' . htmlspecialchars(Thumbnail::url($image), ENT_QUOTES, 'UTF-8') . '">'
             : '<i class="thumb tone-' . self::toneForPath($screen) . '" aria-hidden="true">' . self::iconForPath($screen) . '</i>';
     }
 

@@ -58,6 +58,27 @@ final class MediaLibrary
         return ['id'=>(int)$this->pdo->lastInsertId(),'filename'=>$name,'path'=>$path,'mime_type'=>$type,'size'=>$bytes,'alt'=>''];
     }
 
+    /** Największy plik, jaki przyjmą ustawienia CMS i serwera. */
+    public static function limit(array $container): int
+    {
+        $limit = (int)(new \Reklamova\Cms\Support\Config($container))->get('app','media_max_upload_bytes',class_exists(\Reklamova\Cms\Media\MediaUploadPolicy::class) ? 25*1024*1024 : 10*1024*1024);
+        foreach (['upload_max_filesize','post_max_size'] as $setting) {
+            $bound=AdminController::uploadLimitBytes((string)ini_get($setting));
+            if ($bound>0) { $limit=min($limit,$bound); }
+        }
+        return $limit;
+    }
+
+    /** Zdjęcie dodane na innym ekranie trafia też do biblioteki. */
+    public function addImage(array $file, array $user): array
+    {
+        $type = is_string($file['tmp_name'] ?? null) && is_uploaded_file($file['tmp_name']) ? (string)(new \finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']) : '';
+        if ($type!=='' && !str_starts_with($type,'image/')) { throw new \InvalidArgumentException('Użyj zdjęcia JPG, PNG, GIF, AVIF lub WebP.'); }
+        $item=$this->upload($file);
+        $this->activity->log($user,'media.uploaded','media',$item['id'],null,['path'=>$item['path'],'filename'=>$item['filename']]);
+        return $item;
+    }
+
     private function result(bool $json, array $data, int $status=200): void
     {
         if ($json) {
@@ -140,7 +161,7 @@ final class MediaLibrary
         }
         $html.='</select></label><button class="secondary">Szukaj</button></form>'.($total ? '' : '<p class="rkv-hint">Nie ma tu jeszcze plików.</p>').'<div class="rkv-cards">';
         foreach ($items as $item) {
-            $html.='<a class="rkv-file" href="/admin/media?file='.(int)$item['id'].'">'.self::preview($item).'<b>'.self::h($item['filename']).'</b><small>'.number_format($item['size']/1024,0,',',' ').' KB</small></a>';
+            $html.='<a class="rkv-file" href="/admin/media?file='.(int)$item['id'].'">'.self::preview($item,true).'<b>'.self::h($item['filename']).'</b><small>'.number_format($item['size']/1024,0,',',' ').' KB</small></a>';
         }
         $html.='</div><div class="actions">';
         foreach ([$page-1=>'Poprzednia', $page+1=>'Następna'] as $target=>$label) {
@@ -149,10 +170,10 @@ final class MediaLibrary
         $this->view->render('Biblioteka zdjęć i plików',$html.($pages>1 ? '<span>Strona '.$page.' z '.$pages.'</span>' : '').'</div></section>',$user);
     }
 
-    private static function preview(array $item): string
+    private static function preview(array $item, bool $small=false): string
     {
         return preg_match('~^/(?!/)[^?#]+[.](?:png|jpe?g|webp|gif|avif)$~iD',$item['path'])
-            ? '<img loading="lazy" decoding="async" src="'.self::h($item['path']).'" alt="'.self::h($item['alt'] ?? '').'">'
+            ? '<img loading="lazy" decoding="async" src="'.self::h($small ? Thumbnail::url($item['path']) : $item['path']).'" alt="'.self::h($item['alt'] ?? '').'">'
             : '<span>Dokument</span>';
     }
 
