@@ -95,7 +95,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
 .nav-group > summary::after { content: ""; width: 7px; height: 7px; margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) translate(-2px, -2px); }
 .nav-group[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
 .nav-group > a { padding-left: 44px !important; }
-.sidebar-foot { display: grid; gap: 8px; padding-top: 12px; }
+.sidebar-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 12px; }
 .editor-help { justify-content: flex-start; gap: 12px; padding: 9px 14px; border-radius: 14px; background: rgb(255 255 255 / .07); color: #fff; text-align: left; }
 .editor-help:hover { background: rgb(255 255 255 / .13); }
 .editor-help svg { width: 24px; height: 24px; color: var(--lime); }
@@ -258,6 +258,7 @@ td b { font-weight: 600; }
 .has-thumb--only + td { font-weight: 600; }
 .thumb svg { width: 26px; height: 26px; }
 td pre { max-width: 420px; }
+.is-list td.minor { overflow-wrap: normal; }
 .rkv-inbox td { padding-block: 22px; vertical-align: top; overflow-wrap: normal; }
 .rkv-inbox td:nth-child(3) { min-width: 200px; overflow-wrap: anywhere; }
 td:has(> .avatar) { position: relative; padding-left: 58px; }

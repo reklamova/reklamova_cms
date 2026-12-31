@@ -38,7 +38,7 @@ final class AdminView
         }
 
         header('Cache-Control: private, no-store');
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
+        $path = rtrim((string) parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH), '/') ?: '/admin';
         $lead = '';
         if ($path !== '/admin' && !str_contains($content, 'system-hero') && !str_contains($content, 'rkv-hint') && !isset($_GET['id']) && !isset($_GET['new'])) {
             $lead = (string) ($this->registry->recordForRoute($path)['public_description'] ?? '');
@@ -247,7 +247,7 @@ final class AdminView
             $groups[$data['menu_group']][] = $data;
         }
 
-        $currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
+        $currentPath = rtrim((string) parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH), '/') ?: '/admin';
         $links = '';
         $query = $_GET;
         $alias = $this->editor('owner_routes',[])[$currentPath.'?section='.((string)($query['section'] ?? ''))] ?? null;

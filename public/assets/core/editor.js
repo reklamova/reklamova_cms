@@ -582,7 +582,7 @@
   }
   one('[data-guide]')?.addEventListener('click',guide);
   try{
-    if(location.pathname==='/admin' && !localStorage.getItem('rkv-guide-090') && one('.quick-panel')){
+    if(/^\/admin\/?$/.test(location.pathname) && !localStorage.getItem('rkv-guide-090') && one('.quick-panel')){
       const hint=el('section','','panel rkv-onboarding');
       hint.append(el('b','Pierwszy raz w panelu?'), button('Zobacz, jak to działa',guide),button('Pomiń',()=>hint.remove()));
       one('.quick-panel').after(hint);localStorage.setItem('rkv-guide-090','1');

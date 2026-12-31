@@ -1278,7 +1278,7 @@ final class AdminController
         $content = $updatedNotice . '<section class="panel system-hero update-hero"><div><span class="eyebrow">Aktualizacje CMS</span><h2>' . $this->h($checkState) . '</h2><p>Aktualizacja pobierze nową wersję core Reklamova CMS, wykona kopię bezpieczeństwa i sprawdzi stronę po zakończeniu.</p></div>'
             . '<form method="post" class="actions update-form" data-update-form>' . Csrf::field()
             . '<button name="action" value="check" data-progress-title="Sprawdzam aktualizacje" data-progress-message="Łączę się z serwerem aktualizacji Reklamova i sprawdzam dostępne wersje.">Sprawdź aktualizację</button>'
-            . '<button name="action" value="apply" data-progress-title="Trwa aktualizacja CMS" data-progress-message="Pobieram paczkę, wykonuję kopię bezpieczeństwa i wdrażam nową wersję. Nie zamykaj tej karty.">Zaktualizuj CMS</button>'
+            . ($updateAvailable ? '<button name="action" value="apply" data-progress-title="Trwa aktualizacja CMS" data-progress-message="Pobieram paczkę, wykonuję kopię bezpieczeństwa i wdrażam nową wersję. Nie zamykaj tej karty.">Zaktualizuj CMS</button>' : '')
             . '</form></section>'
             . '<div class="grid update-grid">'
             . $this->metric('Obecna wersja', (string) $status['cms_version'])

@@ -150,6 +150,10 @@
   const preview = one('[data-site-preview]');
   if (preview) {
     const fit = () => preview.style.setProperty('--zoom', preview.parentElement.clientWidth / 1280);
+    // Pasek „Edytuj tę stronę” w podglądzie tylko zasłania stronę.
+    const tidy = () => preview.contentDocument?.getElementById('rkv-editor-bar')?.remove();
+    preview.addEventListener('load', tidy);
+    tidy();
     new ResizeObserver(fit).observe(preview.parentElement);
     fit();
   }
