@@ -7,6 +7,8 @@ namespace Reklamova\Cms\Modules\Catalog;
 use PDO;
 use Reklamova\Cms\Support\Slug;
 
+require_once __DIR__ . '/CatalogGallery.php';
+
 final class CatalogRepository
 {
     public function __construct(private PDO $pdo)
@@ -116,7 +118,61 @@ final class CatalogRepository
         $statement->execute([trim($path, '/')]);
         $row = $statement->fetch(PDO::FETCH_ASSOC);
 
-        return $row ?: null;
+        if ($row) {
+            return $row;
+        }
+
+        // Browsers strip literal tabs from pasted URLs. Resolve a unique published
+        // legacy path only after the normal indexed lookup has missed.
+        $path = trim($path, '/');
+        if ($path === '' || strpbrk($path, "\r\n\t") !== false) {
+            return null;
+        }
+        $fallback = $this->pdo->prepare(
+            'SELECT p.*, c.name AS category_name, c.full_path AS category_path
+             FROM catalog_products p LEFT JOIN catalog_categories c ON c.id = p.category_id
+             WHERE p.status = "published" AND LOCATE(CHAR(9), p.full_path) > 0
+               AND REPLACE(p.full_path, CHAR(9), "") = ? LIMIT 2'
+        );
+        $fallback->execute([$path]);
+        $rows = $fallback->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== 1) {
+            return null;
+        }
+        $rows[0]['full_path'] = str_replace("\t", '', $rows[0]['full_path']);
+        return $rows[0];
+    }
+
+    public function redirectForPath(string $path): ?string
+    {
+        $current = trim($path, '/');
+        if ($current === '') {
+            return null;
+        }
+        try {
+            $statement = $this->pdo->prepare('SELECT new_path FROM catalog_redirects WHERE old_path = ? LIMIT 1');
+            $visited = [];
+            for ($hop = 0; $hop < 8; $hop++) {
+                if (isset($visited[$current])) {
+                    return null;
+                }
+                $visited[$current] = true;
+                $statement->execute([$current]);
+                $next = $statement->fetchColumn();
+                if (!is_string($next) || trim($next, '/') === '') {
+                    break;
+                }
+                $current = trim($next, '/');
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($current === trim($path, '/') || (!$this->findCategoryByPath($current) && !$this->findProductByPath($current))) {
+            return null;
+        }
+
+        return $current;
     }
 
     public function saveCategory(array $data, ?int $id = null): int
@@ -148,8 +204,10 @@ final class CatalogRepository
         ];
 
         if ($id) {
+            $beforePaths = $this->catalogPathsForCategoryTree($id);
             $this->update('catalog_categories', $payload, $id);
             $this->rebuildCategoryDescendants($id);
+            $this->rememberChangedPaths($beforePaths);
             return $id;
         }
 
@@ -177,8 +235,12 @@ final class CatalogRepository
             'summary' => trim((string) ($data['summary'] ?? '')),
             'description' => trim((string) ($data['description'] ?? '')),
             'specs_json' => $this->specsJson((string) ($data['specs'] ?? ''), $data['specs_json'] ?? null),
-            'gallery_json' => $this->listJson((string) ($data['gallery'] ?? ''), $data['gallery_json'] ?? null),
-            'documents_json' => $this->listJson((string) ($data['documents'] ?? ''), $data['documents_json'] ?? null),
+            'gallery_json' => array_key_exists('gallery', $data)
+                ? CatalogGallery::json($data['gallery'])
+                : $this->jsonOrNull($data['gallery_json'] ?? null),
+            'documents_json' => array_key_exists('documents', $data)
+                ? $this->listJson($data['documents'])
+                : $this->jsonOrNull($data['documents_json'] ?? null),
             'featured_image' => trim((string) ($data['featured_image'] ?? '')),
             'status' => $this->status((string) ($data['status'] ?? 'draft')),
             'is_featured' => !empty($data['is_featured']) ? 1 : 0,
@@ -190,7 +252,11 @@ final class CatalogRepository
         ];
 
         if ($id) {
+            $before = $this->findProduct($id);
             $this->update('catalog_products', $payload, $id);
+            if ($before) {
+                $this->rememberRedirect((string) ($before['full_path'] ?? ''), (string) $payload['full_path'], 'product', $id);
+            }
             return $id;
         }
 
@@ -418,21 +484,72 @@ final class CatalogRepository
         return $specs ? $this->encodeJson($specs) : null;
     }
 
-    private function listJson(string $lines, mixed $existing = null): ?string
+    private function listJson(mixed $value): ?string
     {
-        if (trim($lines) === '' && is_string($existing) && $existing !== '') {
-            return $existing;
-        }
-
         $items = [];
-        foreach (preg_split('/\R/', trim($lines)) ?: [] as $line) {
-            $line = trim($line);
+        $lines = is_array($value) ? $value : (preg_split('/\R/', trim((string) $value)) ?: []);
+        foreach ($lines as $line) {
+            $line = trim((string) $line);
             if ($line !== '') {
                 $items[] = $line;
             }
         }
 
-        return $items ? $this->encodeJson($items) : null;
+        return $items ? $this->encodeJson(array_values(array_unique($items))) : null;
+    }
+
+    /** @return array<string, array{type:string,id:int,path:string}> */
+    private function catalogPathsForCategoryTree(int $categoryId): array
+    {
+        $paths = [];
+        $walk = function (int $id) use (&$walk, &$paths): void {
+            $category = $this->findCategory($id);
+            if (!$category) {
+                return;
+            }
+            $paths['category:' . $id] = ['type' => 'category', 'id' => $id, 'path' => (string) ($category['full_path'] ?? '')];
+            foreach ($this->productsForCategory($id, false) as $product) {
+                $productId = (int) ($product['id'] ?? 0);
+                $paths['product:' . $productId] = ['type' => 'product', 'id' => $productId, 'path' => (string) ($product['full_path'] ?? '')];
+            }
+            foreach ($this->childCategories($id, false) as $child) {
+                $walk((int) $child['id']);
+            }
+        };
+        $walk($categoryId);
+
+        return $paths;
+    }
+
+    /** @param array<string, array{type:string,id:int,path:string}> $beforePaths */
+    private function rememberChangedPaths(array $beforePaths): void
+    {
+        foreach ($beforePaths as $item) {
+            $current = $item['type'] === 'category' ? $this->findCategory($item['id']) : $this->findProduct($item['id']);
+            if (!$current) {
+                continue;
+            }
+            $this->rememberRedirect($item['path'], (string) ($current['full_path'] ?? ''), $item['type'], $item['id']);
+        }
+    }
+
+    private function rememberRedirect(string $oldPath, string $newPath, string $type, int $id): void
+    {
+        $oldPath = trim($oldPath, '/');
+        $newPath = trim($newPath, '/');
+        if ($oldPath === '' || $newPath === '' || $oldPath === $newPath) {
+            return;
+        }
+        try {
+            // Powrót do dawnego adresu: przestaje on być przekierowaniem, inaczej powstałaby pętla.
+            $this->pdo->prepare('DELETE FROM catalog_redirects WHERE old_path = ?')->execute([$newPath]);
+            $collapse = $this->pdo->prepare('UPDATE catalog_redirects SET new_path = ? WHERE new_path = ?');
+            $collapse->execute([$newPath, $oldPath]);
+            $statement = $this->pdo->prepare('INSERT INTO catalog_redirects (old_path, new_path, entity_type, entity_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE new_path = VALUES(new_path), entity_type = VALUES(entity_type), entity_id = VALUES(entity_id)');
+            $statement->execute([$oldPath, $newPath, $type, $id]);
+        } catch (\Throwable) {
+            // Saving content must remain possible while an older installation awaits the migration.
+        }
     }
 
     private function encodeJson(array $value): string

@@ -53,7 +53,7 @@ return static function (array $container, PDO $pdo, array $module): array {
             . ($edit ? '<input type="hidden" name="id" value="' . (int) $edit['id'] . '">' : '')
             . '<label class="field field--wide editor-title">Tytuł<input name="title" required value="' . $h($edit['title'] ?? '') . '"></label>'
             . '<label class="field field--wide">Krótki wstęp na liście artykułów<textarea name="excerpt">' . $h($edit['excerpt'] ?? '') . '</textarea></label>'
-            . '<label class="field field--wide">Treść<textarea name="content">' . $h($edit['content'] ?? '') . '</textarea></label>'
+            . '<label class="field field--wide">Treść<textarea name="content" data-links>' . $h($edit['content'] ?? '') . '</textarea></label>'
             . '<label class="field field--half">Zdjęcie okładki<input name="cover_image" value="' . $h($edit['cover_image'] ?? '') . '"></label>'
             . '<label class="field">Widoczność<select name="status"><option value="draft">Szkic, niewidoczny</option><option value="published"' . (($edit['status'] ?? '') === 'published' ? ' selected' : '') . '>Widoczny na stronie</option></select></label>'
             . '<label class="field">Kategoria<select name="category_id">' . $options($repo->categories(), isset($edit['category_id']) ? (int) $edit['category_id'] : null) . '</select></label>'

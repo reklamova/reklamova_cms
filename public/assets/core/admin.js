@@ -124,6 +124,40 @@
     if (menu) { menu.open = false; one('summary', menu).focus(); }
   });
 
+  all('table.is-list td > img', content).forEach(image => image.classList.add('thumb'));
+  // Listy modułów bez miniatur dostają ikonę swojego rodzaju treści z menu.
+  const section = one('.sidebar nav a[aria-current="page"]');
+  if (section && one('svg', section)) for (const row of all('table.is-list tbody tr.opens', content)) {
+    const cell = Array.from(row.cells).find(item => !item.classList.contains('col-id'));
+    if (!cell || one('img, .thumb', cell)) continue;
+    const icon = document.createElement('i');
+    icon.className = 'thumb ' + (section.className.match(/tone-\w+/)?.[0] || '');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.append(one('svg', section).cloneNode(true));
+    cell.prepend(icon);
+  }
+  all('table.is-list td:has(> .thumb)', content).forEach(cell => {
+    if (/^[–—-]?$/.test(cell.textContent.trim())) {
+      cell.replaceChildren(one('.thumb', cell));
+      cell.classList.add('has-thumb--only');
+    }
+    cell.classList.add('has-thumb');
+  });
+  const actions = one('.topbar-actions');
+  if (actions && !actions.childElementCount) actions.hidden = true;
+
+  // Podgląd witryny na ekranie Start: pełna szerokość komputera pomniejszona do ramki.
+  const preview = one('[data-site-preview]');
+  if (preview) {
+    const fit = () => preview.style.setProperty('--zoom', preview.parentElement.clientWidth / 1280);
+    // Pasek „Edytuj tę stronę” w podglądzie tylko zasłania stronę.
+    const tidy = () => preview.contentDocument?.getElementById('rkv-editor-bar')?.remove();
+    preview.addEventListener('load', tidy);
+    tidy();
+    new ResizeObserver(fit).observe(preview.parentElement);
+    fit();
+  }
+
   // Filtr z listy rozwijanej działa od razu
   all('form.filters select').forEach(select => select.addEventListener('change', () => select.form.requestSubmit()));
 

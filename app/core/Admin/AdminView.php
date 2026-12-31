@@ -38,7 +38,7 @@ final class AdminView
         }
 
         header('Cache-Control: private, no-store');
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
+        $path = rtrim((string) parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH), '/') ?: '/admin';
         $lead = '';
         if ($path !== '/admin' && !str_contains($content, 'system-hero') && !str_contains($content, 'rkv-hint') && !isset($_GET['id']) && !isset($_GET['new'])) {
             $lead = (string) ($this->registry->recordForRoute($path)['public_description'] ?? '');
@@ -55,7 +55,8 @@ final class AdminView
             . '<link rel="stylesheet" href="/assets/core/editor.css?v=' . rawurlencode($this->adminAssetVersion('editor.css')) . '"><script defer src="/assets/core/editor.js?v=' . rawurlencode($this->adminAssetVersion('editor.js')) . '"></script>'
             . '</head><body data-editor-index="' . htmlspecialchars((string)$this->editor('sitemap',''), ENT_QUOTES, 'UTF-8') . '" data-editor-mode="' . ($this->isInternalUser($user) ? 'agency' : 'client') . '" data-media-access="' . (int)($this->permissions?->can($user,'manage_media') ?? false) . '"><div class="layout">'
             . $this->sidebar($user)
-            . '<main class="main"><header class="topbar"><div class="topbar-title">' . $back . '<h1>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1>' . $lead . '</div><div class="topbar-actions"><a class="view-site-link" href="/" target="_blank" rel="noopener">Zobacz stronę' . self::icon('external') . '</a></div></header>'
+            . '<main class="main">' . $this->utilityBar($user, $path)
+            . '<header class="topbar"' . ($path === '/admin' ? ' hidden' : '') . '><div class="topbar-title">' . $back . '<h1>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</h1>' . $lead . '</div><div class="topbar-actions"></div></header>'
             . '<section class="content">' . $content . '</section></main>'
             // Bez defer: porządkuje listy przed pierwszym wyświetleniem ekranu.
             . '</div><script src="/assets/core/admin.js?v=' . rawurlencode($this->adminAssetVersion('admin.js')) . '"></script></body></html>';
@@ -68,8 +69,69 @@ final class AdminView
         return '<aside class="sidebar">' . $this->brandHtml()
             . '<button type="button" class="sidebar-toggle" aria-expanded="false" aria-controls="cms-navigation">Menu</button>'
             . '<nav id="cms-navigation" aria-label="Menu panelu">' . $this->groupedNavigation($user) . '</nav>'
-            . '<div class="sidebar-foot"><button type="button" class="editor-help" data-guide>' . self::icon('help') . 'Pomoc</button>'
-            . '<form method="post" action="/admin/logout" class="logout">' . Csrf::field() . '<span title="' . $name . '"><b>' . $name . '</b></span><button>Wyloguj</button></form></div></aside>';
+            . '<div class="sidebar-foot"><button type="button" class="editor-help" data-guide>' . self::icon('help') . '<span><b>Pomoc</b><small>Jak poprawić coś na stronie</small></span></button>'
+            . '<form method="post" action="/admin/logout" class="logout">' . Csrf::field() . self::avatar($name) . '<span title="' . $name . '"><b>' . $name . '</b></span><button>Wyloguj</button></form></div></aside>';
+    }
+
+    /** Pasek nad każdym ekranem: szukanie po całej stronie, wejście na witrynę, konto. */
+    private function utilityBar(array $user, string $path): string
+    {
+        $name = htmlspecialchars((string) ($user['name'] ?: $user['email']), ENT_QUOTES, 'UTF-8');
+        $search = $path === '/admin' ? '<span class="utility-date">' . self::today() . '</span>'
+            : '<form class="utility-search" role="search" method="get" action="/admin">' . self::icon('search') . '<input type="search" name="q" aria-label="Szukaj na całej stronie" placeholder="Szukaj tekstu, strony lub produktu"></form>';
+
+        return '<div class="utility">' . $search
+            . '<a class="view-site-link" href="/" target="_blank" rel="noopener">' . self::icon('external') . '<span>Zobacz stronę</span></a>'
+            . '<a class="utility-account" href="/admin/account" title="Moje konto">' . self::avatar($name) . '<span>' . $name . '</span></a></div>';
+    }
+
+    private static function today(): string
+    {
+        $days = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+        $months = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'];
+
+        return $days[(int) date('w')] . ', ' . date('j') . ' ' . $months[(int) date('n') - 1];
+    }
+
+    /** Inicjały na stałym dla danej osoby kolorze. Przyjmuje tekst już zabezpieczony. */
+    public static function avatar(string $safeName): string
+    {
+        $name = trim(html_entity_decode($safeName, ENT_QUOTES, 'UTF-8'));
+        $letters = '';
+        foreach (array_slice(preg_split('/[\s@._-]+/u', $name, -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 2) as $part) {
+            $letters .= mb_strtoupper(mb_substr($part, 0, 1));
+        }
+        $tones = ['blue', 'coral', 'green', 'violet', 'amber', 'teal', 'pink'];
+
+        return '<i class="avatar tone-' . $tones[crc32($name) % count($tones)] . '" aria-hidden="true">' . htmlspecialchars($letters ?: '?', ENT_QUOTES, 'UTF-8') . '</i>';
+    }
+
+    /** Miniatura na liście. Bez zdjęcia pokazuje ikonę rodzaju treści. */
+    public static function thumb(string $image, string $screen): string
+    {
+        return preg_match('~^/(?!/)[^?#"<>]+\.(?:png|jpe?g|webp|gif|avif|svg)$~iD', $image)
+            ? '<img class="thumb" loading="lazy" decoding="async" alt="" src="' . htmlspecialchars($image, ENT_QUOTES, 'UTF-8') . '">'
+            : '<i class="thumb tone-' . self::toneForPath($screen) . '" aria-hidden="true">' . self::iconForPath($screen) . '</i>';
+    }
+
+    /** Każdy rodzaj treści ma jeden kolor w menu, na kafelkach i na listach. */
+    public static function toneForPath(string $href): string
+    {
+        return match (true) {
+            $href === '/admin' || str_starts_with($href, '/admin/pages/edit') => 'blue',
+            str_contains($href, 'media') => 'sky',
+            str_contains($href, 'categor') => 'amber',
+            str_contains($href, 'lead') || str_contains($href, 'form') => 'coral',
+            str_contains($href, 'product') || str_contains($href, 'catalog') => 'orange',
+            str_contains($href, 'knowledge') || str_contains($href, 'article') || str_contains($href, 'news') || str_contains($href, 'blog') => 'green',
+            str_contains($href, 'cases') || str_contains($href, 'realiz') => 'pink',
+            str_contains($href, 'services') || str_contains($href, 'calculator') => 'teal',
+            str_contains($href, 'faq') => 'violet',
+            str_contains($href, 'promo') || str_contains($href, 'landing') => 'coral',
+            str_contains($href, 'trust') => 'amber',
+            str_contains($href, 'pages') => 'indigo',
+            default => 'slate',
+        };
     }
 
     /** Ikony liniowe 24x24. Nazwa nieznana daje ikonę strony. */
@@ -185,7 +247,7 @@ final class AdminView
             $groups[$data['menu_group']][] = $data;
         }
 
-        $currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH) ?: '/admin';
+        $currentPath = rtrim((string) parse_url($_SERVER['REQUEST_URI'] ?? '/admin', PHP_URL_PATH), '/') ?: '/admin';
         $links = '';
         $query = $_GET;
         $alias = $this->editor('owner_routes',[])[$currentPath.'?section='.((string)($query['section'] ?? ''))] ?? null;
@@ -211,7 +273,7 @@ final class AdminView
                 $active = $specific ? in_array($href,$specific,true) : ($matches($href) || ($href !== '/admin' && str_starts_with($currentPath,$href.'/') && !isset($this->editor['navigation'][$currentPath])));
                 $groupActive = $groupActive || $active;
                 $count = (int) ($item['count'] ?? 0);
-                $groupLinks .= '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '"' . ($active ? ' aria-current="page"' : '') . '>' . ($folded ? '' : self::iconForPath($href))
+                $groupLinks .= '<a href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '" class="tone-' . self::toneForPath($href) . '"' . ($active ? ' aria-current="page"' : '') . '>' . ($folded ? '' : self::iconForPath($href))
                     . '<span>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>' . ($count > 0 ? '<span class="nav-count" aria-label="' . $count . ' nowych">' . $count . '</span>' : '') . '</a>';
             }
 
@@ -351,8 +413,8 @@ final class AdminView
 
     private function adminAssetVersion(string $file = 'admin.css'): string
     {
-        $root = dirname(__DIR__, 3);
-        foreach ([$root . '/public_html/assets/core/' . $file, $root . '/public/assets/core/' . $file] as $path) {
+        foreach ($this->publicRoots() as $root) {
+            $path = $root . '/assets/core/' . $file;
             if (is_file($path)) {
                 return (string) filemtime($path);
             }
@@ -449,7 +511,7 @@ final class AdminView
     {
         $root = dirname(__DIR__, 3);
 
-        return array_values(array_filter([$root . '/public_html', $root . '/public'], 'is_dir'));
+        return array_values(array_unique(array_filter([rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), '/'), $root . '/public_html', $root . '/public'], static fn (string $dir): bool => $dir !== '' && is_dir($dir))));
     }
 
     private function isCentralCmsHost(): bool

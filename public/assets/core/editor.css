@@ -2,8 +2,8 @@
 .rkv-hint { display: block; max-width: 68ch; color: var(--ink-2); font-size: 14px; font-weight: 400; line-height: 1.45; }
 p.rkv-hint { margin: 0 0 16px; font-size: 15px; }
 
-.rkv-dialog { width: min(820px, 94vw); max-height: 88dvh; padding: 0 28px 24px; border: 0; border-radius: 16px; overflow: auto; background: var(--paper); color: var(--ink); box-shadow: 0 24px 80px rgb(21 24 30 / .28); }
-.rkv-dialog::backdrop { background: rgb(21 24 30 / .5); }
+.rkv-dialog { width: min(820px, 94vw); max-height: 88dvh; padding: 0 28px 24px; border: 0; border-radius: 24px; overflow: auto; background: var(--paper); color: var(--ink); box-shadow: 0 24px 80px rgb(25 28 27 / .35); }
+.rkv-dialog::backdrop { background: rgb(25 28 27 / .55); }
 .rkv-dialog header, .rkv-dialog footer { position: sticky; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 0; background: var(--paper); }
 .rkv-dialog header { top: 0; }
 .rkv-dialog footer { bottom: -24px; }
@@ -19,7 +19,7 @@ p.rkv-hint { margin: 0 0 16px; font-size: 15px; }
 .rkv-cards, .rkv-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr)); gap: 20px 16px; margin: 20px 0; }
 .rkv-file, .rkv-templates button { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 6px; min-width: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.35; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .rkv-file:hover, .rkv-templates button:hover { background: none; color: var(--accent-dark); }
-.rkv-file img, .rkv-file > span { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; object-fit: cover; background: var(--side); }
+.rkv-file img, .rkv-file > span { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; object-fit: cover; background: var(--side); }
 .rkv-file:hover img { box-shadow: 0 0 0 2px var(--accent); }
 .rkv-file b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; }
 .rkv-file[aria-pressed="true"] img { box-shadow: 0 0 0 4px var(--accent); }
@@ -27,22 +27,22 @@ p.rkv-hint { margin: 0 0 16px; font-size: 15px; }
 .rkv-small-photo { display: block; width: 72px; height: 54px; border-radius: 8px; object-fit: cover; }
 
 /* Schematy sekcji w oknie wyboru: rysunek pokazuje układ sekcji. */
-.rkv-templates button::before { content: ""; height: 84px; border-radius: 10px; background: linear-gradient(#8d96a5 0 0) 14px 16px / 50% 8px no-repeat, repeating-linear-gradient(#cfd4dc 0 4px, transparent 4px 11px) 14px 34px / 76% 34px no-repeat, var(--side); }
+.rkv-templates button::before { content: ""; height: 84px; border-radius: 10px; background: linear-gradient(#8f9b87 0 0) 14px 16px / 50% 8px no-repeat, repeating-linear-gradient(#cdd4c9 0 4px, transparent 4px 11px) 14px 34px / 76% 34px no-repeat, var(--side); }
 .rkv-templates button:hover::before { box-shadow: 0 0 0 2px var(--accent); }
-.rkv-templates :is([data-type="hero"], [data-type="image_text"])::before { background: linear-gradient(90deg, transparent 54%, #cfd4dc 54%), linear-gradient(#8d96a5 0 0) 12px 20px / 36% 9px no-repeat, linear-gradient(var(--accent) 0 0) 12px 50px / 24% 12px no-repeat, var(--side); }
-.rkv-templates :is([data-type="gallery"], [data-type="cards"])::before { background: repeating-linear-gradient(90deg, #cfd4dc 0 29%, var(--paper) 29% 34%); }
-.rkv-templates :is([data-type="form"], [data-type="faq"])::before { background: repeating-linear-gradient(#dfe3e9 0 18px, var(--paper) 18px 24px); }
-.rkv-templates [data-type="cta"]::before { background: linear-gradient(var(--accent) 0 0) center / 46% 22px no-repeat, #dfe3e9; }
+.rkv-templates :is([data-type="hero"], [data-type="image_text"])::before { background: linear-gradient(90deg, transparent 54%, #cdd4c9 54%), linear-gradient(#8f9b87 0 0) 12px 20px / 36% 9px no-repeat, linear-gradient(var(--lime) 0 0) 12px 50px / 24% 12px no-repeat, var(--side); }
+.rkv-templates :is([data-type="gallery"], [data-type="cards"])::before { background: repeating-linear-gradient(90deg, #cdd4c9 0 29%, var(--paper) 29% 34%); }
+.rkv-templates :is([data-type="form"], [data-type="faq"])::before { background: repeating-linear-gradient(#e2e8dd 0 18px, var(--paper) 18px 24px); }
+.rkv-templates [data-type="cta"]::before { background: linear-gradient(var(--lime) 0 0) center / 46% 22px no-repeat, #e2e8dd; }
 
 .rkv-choice, .rkv-gallery, .rkv-onboarding { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.rkv-choice img { width: 148px; aspect-ratio: 4 / 3; border-radius: 10px; object-fit: cover; background: var(--side); }
+.rkv-choice img { width: 220px; aspect-ratio: 4 / 3; border-radius: 16px; object-fit: cover; background: var(--side); }
 .rkv-slide { display: flex; flex-wrap: wrap; gap: 4px; width: 148px; cursor: grab; }
-.rkv-slide img { width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; object-fit: cover; }
+.rkv-slide img { width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; object-fit: cover; }
 .rkv-slide button { flex: 1; min-height: 36px; padding: 5px 8px; font-size: 14px; }
 .rkv-onboarding { margin-bottom: 28px; padding: 12px 12px 12px 20px; border-radius: 12px; background: var(--accent-soft); }
 .rkv-onboarding b { margin-right: auto; font-weight: 500; }
 
-.rkv-rich { width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: 9px; }
+.rkv-rich { width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: 12px; }
 .rkv-rich:focus-within { border-color: var(--accent); outline: 3px solid color-mix(in srgb, var(--accent) 20%, transparent); }
 .rkv-rich .actions { gap: 2px; padding: 5px; border-bottom: 1px solid var(--line); }
 .rkv-rich button { min-height: 36px; padding: 6px 10px; border: 0; background: none; color: var(--ink-2); font-size: 14px; }
@@ -55,6 +55,10 @@ p.rkv-hint { margin: 0 0 16px; font-size: 15px; }
 .rkv-block-buttons button { min-height: 38px; padding: 7px 12px; font-size: 14px; }
 .page-blocks + button { width: 100%; min-height: 56px; margin-top: 10px; border-style: dashed; border-radius: 12px; color: var(--accent-dark); }
 
+.rkv-docs { display: grid; gap: 8px; justify-items: start; }
+.rkv-doc { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.rkv-doc a { min-width: 0; overflow-wrap: anywhere; }
+.rkv-link { justify-self: start; margin-top: 8px; }
 .rkv-pairs { display: grid; gap: 8px; justify-items: start; }
 .rkv-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: start; gap: 8px; width: 100%; }
 .rkv-pair textarea { min-height: 46px; }
