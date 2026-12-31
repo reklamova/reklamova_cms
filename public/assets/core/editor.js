@@ -30,7 +30,8 @@
     const i=el('img');
     i.alt=alt;
     i.loading='lazy';
-    if(pathOK(path)) i.src=path;
+    // Okno wyboru ładuje małe wersje, nie oryginały z aparatu.
+    if(pathOK(path)) i.src=/^\/(uploads|assets)\/[^%]+\.(jpe?g|png|webp)$/i.test(path) ? '/admin/thumb?w=480&src='+encodeURIComponent(path) : path;
     return i;
   };
   let maxBytes=Number(one('form[data-uploads]')?.dataset.maxBytes||0);

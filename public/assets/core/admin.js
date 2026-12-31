@@ -153,14 +153,17 @@
       toast = document.createElement('p');
       toast.className = 'toast';
       toast.setAttribute('role', 'status');
-      document.body.append(toast);
     }
+    // Otwarte okno zasłania resztę strony, więc komunikat musi być w nim.
+    (all('dialog[open]').pop() || document.body).append(toast);
+    toast.offsetWidth;
     clearTimeout(toastTimer);
     toast.textContent = text;
     toast.classList.toggle('is-bad', !!bad);
     toast.classList.add('is-on');
     toastTimer = setTimeout(() => toast.classList.remove('is-on'), bad ? 7000 : 3000);
   };
+  window.rkvSay = say;
   for (const input of all('[data-menu-url]', content)) input.addEventListener('change', async () => {
     if (input.dataset.busy) { input.checked = !input.checked; return; }
     const wanted = input.checked;

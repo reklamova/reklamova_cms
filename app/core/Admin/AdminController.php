@@ -101,6 +101,7 @@ final class AdminController
             '/admin/pages/edit' => $this->editPage($user),
             '/admin/pages/preview' => $this->previewPage($user),
             '/admin/media' => $this->media($user),
+            '/admin/thumb' => Thumbnail::send($this->container['public_path'], $this->container['storage_path']),
             '/admin/settings' => $this->settings($user),
             '/admin/account' => $this->account($user),
             '/admin/modules' => $this->modules($user),
@@ -1029,7 +1030,7 @@ final class AdminController
     }
 
     /** Some hosts run the web site and the console on different PHP versions. */
-    private static function uploadLimitBytes(string $value): int
+    public static function uploadLimitBytes(string $value): int
     {
         if (function_exists('ini_parse_quantity')) {
             return max(0, ini_parse_quantity($value));
@@ -1048,13 +1049,7 @@ final class AdminController
 
     private function media(array $user): void
     {
-        $config = new Config($this->container);
-        $limit = (int)$config->get('app','media_max_upload_bytes',class_exists(\Reklamova\Cms\Media\MediaUploadPolicy::class) ? 25*1024*1024 : 10*1024*1024);
-        foreach (['upload_max_filesize','post_max_size'] as $setting) {
-            $bound=self::uploadLimitBytes((string)ini_get($setting));
-            if ($bound>0) { $limit=min($limit,$bound); }
-        }
-        (new MediaLibrary($this->pdo,$this->container['public_path'],$this->view,$this->activity,$limit))->screen($user);
+        (new MediaLibrary($this->pdo,$this->container['public_path'],$this->view,$this->activity,MediaLibrary::limit($this->container)))->screen($user);
     }
 
     private function settings(array $user): void
