@@ -6,7 +6,7 @@ namespace Reklamova\Cms;
 
 final class Version
 {
-    public const VERSION = '0.10.1';
+    public const VERSION = '0.11.0';
 
     public static function current(): string
     {
