@@ -551,7 +551,14 @@ final class AdminController
     /** Menu trzymane w module klienta zmienia tylko ten moduł, przez hak menu_toggle. */
     private function menuSwitchable(array $row): bool
     {
-        return $this->view->editor('menu_toggle') || (!$this->view->editor('menu_paths') && !isset($row['editor_url']) && isset($row['id']));
+        if ($this->view->editor('menu_toggle')) {
+            $switchable = $this->view->editor('menu_switchable');
+            $slug = trim((string) ($row['slug'] ?? ''), '/');
+
+            return !$switchable || $switchable($slug === 'home' || $slug === '' ? '/' : '/' . $slug);
+        }
+
+        return !$this->view->editor('menu_paths') && !isset($row['editor_url']) && isset($row['id']);
     }
 
     private function toggleMenu(array $user, PageRepository $repo): void
