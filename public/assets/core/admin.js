@@ -65,7 +65,7 @@
       if (table.tHead) table.tHead.hidden = true; // pusta lista: sam komunikat
       continue;
     }
-    if (!captions.length || rows.some(row => one('select, textarea, input:not([type="hidden"])', row))) {
+    if (!captions.length || rows.some(row => one('select, textarea, input:not([type="hidden"], [role="switch"])', row))) {
       table.classList.add('is-stack');
       for (const row of rows) Array.from(row.cells).forEach((cell, i) => { if (captions[i] && row.cells.length === captions.length) cell.dataset.caption = captions[i]; });
       continue;
@@ -145,6 +145,40 @@
   });
   const actions = one('.topbar-actions');
   if (actions && !actions.childElementCount) actions.hidden = true;
+
+  // Przełącznik „W menu” na liście podstron zapisuje się od razu.
+  let toast, toastTimer;
+  const say = (text, bad) => {
+    if (!toast) {
+      toast = document.createElement('p');
+      toast.className = 'toast';
+      toast.setAttribute('role', 'status');
+      document.body.append(toast);
+    }
+    clearTimeout(toastTimer);
+    toast.textContent = text;
+    toast.classList.toggle('is-bad', !!bad);
+    toast.classList.add('is-on');
+    toastTimer = setTimeout(() => toast.classList.remove('is-on'), bad ? 7000 : 3000);
+  };
+  for (const input of all('[data-menu-url]', content)) input.addEventListener('change', async () => {
+    if (input.dataset.busy) { input.checked = !input.checked; return; }
+    const wanted = input.checked;
+    input.dataset.busy = '1';
+    try {
+      const response = await fetch('/admin/pages', { method: 'POST', body: new URLSearchParams({
+        action: 'menu', url: input.dataset.menuUrl, visible: wanted ? '1' : '0', _csrf: input.closest('table').dataset.csrf,
+      }) });
+      if (response.redirected) throw new Error('Sesja wygasła. Zaloguj się ponownie.');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.message) throw new Error(result.error || 'Nie udało się zapisać. Spróbuj ponownie.');
+      say(result.message);
+    } catch (error) {
+      input.checked = !wanted;
+      say(error instanceof TypeError ? 'Brak połączenia. Nic nie zmieniono.' : error.message, true);
+    }
+    delete input.dataset.busy;
+  });
 
   // Podgląd witryny na ekranie Start: pełna szerokość komputera pomniejszona do ramki.
   const preview = one('[data-site-preview]');

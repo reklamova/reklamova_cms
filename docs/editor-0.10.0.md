@@ -26,6 +26,7 @@ Panel projektujemy dla osoby, która wchodzi pierwszy raz i chce poprawić jeden
 - Nagłówek powtarzający tytuł ekranu jest ukrywany, a przycisk z `.system-hero` lub `.page-editor__head` przechodzi obok tytułu.
 - Pole z danymi `nazwa | wartość` dostaje osobne pola po dodaniu `data-pairs="Podpis 1|Podpis 2"`.
 - Klucz `editor.search` pozwala dołączyć własne treści do wyszukiwarki: `fn(string $query, callable $add)`, gdzie `$add($edit, $title, $group, $status, $snippet)`. Bez niego wyszukiwarka zna z modułu tylko tytuły i adresy z `editor.pages`.
+- Jeśli menu strony trzyma moduł (`editor.menu_paths`), przełącznik „W menu” na liście Podstrony działa dopiero z kluczem `editor.menu_toggle`: `fn(string $url, string $title, bool $visible, array $user): void`. Komunikat dla klienta zwraca się przez `InvalidArgumentException`. Bez tego klucza lista pokazuje sam tekst.
 
 ## Aktualizacja
 
